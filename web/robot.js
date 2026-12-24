@@ -101,16 +101,12 @@ function limb(from, to, sections, material) {
 }
 function shell(color, more = {}) { return new T.MeshPhysicalMaterial({ color, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.75, ...more }); }
 // Paints a drawing onto a surface from the front, in the coordinates of the resting shape.
-function painted(material, map, [x, y, w, h], cut = "", after = "", glow = null) {
+function painted(material, map, [x, y, w, h], cut = "", after = "") {
   material.onBeforeCompile = (s) => {
-    s.uniforms.paint = { value: map }; s.uniforms.glow = { value: glow };
+    s.uniforms.paint = { value: map };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 rest; varying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D paint; varying vec3 vRest;" + (glow ? " uniform vec3 glow;" : ""))
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D paint; varying vec3 vRest;")
       .replace("#include <map_fragment>", `${cut}\nif (vRest.z > -40.0) diffuseColor.rgb *= texture2D(paint, (vRest.xy - vec2(${x.toFixed(2)}, ${y.toFixed(2)})) / vec2(${w.toFixed(2)}, ${h.toFixed(2)})).rgb;\n${after}`);
-    if (glow) s.fragmentShader = s.fragmentShader
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow * 2.2 * smoothstep(0.17, 0.05, abs(inFace + 0.5)) * smoothstep(1.0, 2.2, vRest.y) * smoothstep(7.6, 6.4, vRest.y);")
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.3, roughnessFactor, living);")
-      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.clearcoat = mix(1.0, material.clearcoat, living); material.clearcoatRoughness = mix(0.08, material.clearcoatRoughness, living); material.sheenColor *= living;");
   };
   material.customProgramCacheKey = () => `paint${cut}`; // three.js would share one program otherwise
   return material;
@@ -129,37 +125,31 @@ function facePaint(marks) {
   const path = (pts, close) => { const p = new Path2D(); pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); if (close) p.closePath(); return p; };
   const free = (pts) => path(new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3(x, y, 0))).getPoints(60).map((p) => [X(p.x), Y(p.y)]));
   const map = texture(S, S, (g) => {
-    g.fillStyle = "#e6b79f"; g.fillRect(0, 0, S, S);
-    const grain = dice(9); // uneven tone, like real skin
-    for (let i = 0; i < 2600; i++) { const r = 10 + grain() * 46, x = grain() * S, y = grain() * S, s = g.createRadialGradient(x, y, 0, x, y, r), k = grain() < 0.5 ? "214,140,118" : "250,214,192"; s.addColorStop(0, `rgba(${k},.13)`); s.addColorStop(1, `rgba(${k},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+    g.fillStyle = "#fff"; g.fillRect(0, 0, S, S);
     const blur = (px, f) => { g.save(); g.filter = `blur(${px}px)`; f(); g.restore(); };
     const cx = marks[27][0];
     for (const side of [-1, 1]) { // soft colour on the cheeks and around the eyes
       const eye = side < 0 ? [36, 39] : [42, 45], ex = (marks[eye[0]][0] + marks[eye[1]][0]) / 2, ey = marks[eye[0]][1];
       const spot = (x, y, r, c) => { const s = g.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), r); s.addColorStop(0, c); s.addColorStop(1, c.replace(/[\d.]+\)$/, "0)")); g.fillStyle = s; g.fillRect(X(x) - r, Y(y) - r, 2 * r, 2 * r); };
-      spot(cx + side * 5.2, ey - 3.6, 260, "rgba(214,112,104,.34)"); spot(ex, ey + 0.5, 230, "rgba(150,92,84,.32)");
+      spot(cx + side * 5.2, ey - 3.6, 260, "rgba(226,170,186,.16)"); spot(ex, ey + 0.5, 230, "rgba(128,120,150,.34)");
     }
     const lips = path([...spline([48, 49, 50, 51, 52, 53, 54]), ...spline([54, 55, 56, 57, 58, 59, 48])], true);
-    blur(5, () => { g.fillStyle = "#c27470"; g.fill(lips); g.strokeStyle = "#b46a66"; g.lineWidth = 5; g.stroke(lips); });
+    blur(5, () => { g.fillStyle = "#d9a3ac"; g.fill(lips); g.strokeStyle = "#c88f9b"; g.lineWidth = 5; g.stroke(lips); });
     for (const [upper, lower, out] of [[[36, 37, 38, 39], [39, 40, 41, 36], -1], [[42, 43, 44, 45], [45, 46, 47, 42], 1]]) {
       const outer = out < 0 ? 36 : 45, wing = (p, i) => (i === outer ? p.set(p.x + out * 0.35, p.y + 0.3, 0) : p);
-      blur(9, () => { g.strokeStyle = "rgba(110,66,58,.5)"; g.lineWidth = 40; g.lineCap = "round"; g.stroke(path(spline(upper, 0.3, wing))); });
-      blur(1.5, () => { g.strokeStyle = "#1c1212"; g.lineWidth = 15; g.lineCap = "round"; g.stroke(path(spline(upper, 0.05, wing))); });
-      blur(3, () => { g.strokeStyle = "rgba(92,52,46,.5)"; g.lineWidth = 7; g.stroke(path(spline(lower, -0.05))); });
+      blur(9, () => { g.strokeStyle = "rgba(96,88,120,.45)"; g.lineWidth = 34; g.lineCap = "round"; g.stroke(path(spline(upper, 0.3, wing))); });
+      blur(1.5, () => { g.strokeStyle = "#1a1822"; g.lineWidth = 12; g.lineCap = "round"; g.stroke(path(spline(upper, 0.05, wing))); });
+      blur(3, () => { g.strokeStyle = "rgba(80,74,100,.5)"; g.lineWidth = 7; g.stroke(path(spline(lower, -0.05))); });
     }
-    for (const ids of [[17, 18, 19, 20, 21], [22, 23, 24, 25, 26]]) blur(4, () => {
-      const p = spline(ids, 0.12), n = p.length, inner = ids[0] === 17 ? 1 : 0, hair = dice(ids[0]);
-      g.filter = "none"; g.lineWidth = 3;
-      for (let k = 0; k < 420; k++) { // separate hairs: up near the nose, along the brow at the end
-        const i = Math.floor(hair() * (n - 2)) + 1, t = inner ? 1 - i / n : i / n, out = inner ? -1 : 1, half = 15 * Math.min(1, 0.45 + 1.5 * (1 - t)) * (t > 0.96 ? 0.4 : 1);
-        const x = p[i][0], y = p[i][1] + (hair() * 2 - 1) * half, len = 20 + hair() * 14, up = 1.1 - t * 1.25;
-        g.strokeStyle = `rgba(${58 + hair() * 26},${36 + hair() * 14},30,${0.35 + hair() * 0.35})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + out * len * Math.cos(up), y - len * Math.sin(up) * 0.8); g.stroke();
-      }
+    for (const ids of [[17, 18, 19, 20, 21], [22, 23, 24, 25, 26]]) blur(3, () => { // thin brows, drawn like a line on plastic
+      const p = spline(ids, 0.3), n = p.length, inner = ids[0] === 17 ? 1 : 0; g.lineCap = "round";
+      for (let i = 1; i < n; i++) { const t = i / n, thick = inner ? t : 1 - t; g.strokeStyle = "rgba(104,96,124,.62)"; g.lineWidth = 5 + 12 * Math.min(1, thick * 1.6); g.beginPath(); g.moveTo(...p[i - 1]); g.lineTo(...p[i]); g.stroke(); }
     });
-    for (const s of [-1, 1]) { // fine joints that let the face move
-      for (const p of [free([[s * 6.9, 4.9], [s * 5.9, 4.6], [s * 5.2, 4.3]]), free([[s * 2.9, -3.9], [s * 3.1, -5], [s * 2.5, -6.3], [s * 1.6, -7.2]]), free([[s * 6.4, -1.2], [s * 5.4, -2.2], [s * 4.9, -3.6]])]) {
-        g.lineCap = "round"; g.save(); g.translate(1.5, 2); g.strokeStyle = "rgba(255,244,238,.85)"; g.lineWidth = 3; g.stroke(p); g.restore(); g.strokeStyle = "rgba(96,64,70,.8)"; g.lineWidth = 2.6; g.stroke(p);
-      }
+    seam(g, free([[-3.4, 12.6], [-3.6, 10.2], [-2.8, 9.3], [0, 9.1], [2.8, 9.3], [3.6, 10.2], [3.4, 12.6]])); // forehead plate
+    for (const s of [-1, 1]) {
+      seam(g, free([[s * 7.2, 0.6], [s * 6.5, -1.8], [s * 5.4, -4.6], [s * 3.7, -7.0], [s * 2.4, -8.2]]));
+      seam(g, free([[s * 5.0, 8.6], [s * 6.2, 7.6], [s * 6.9, 5.8]]));
+      g.fillStyle = "rgba(74,68,96,.9)"; for (const [x, y] of [[6.3, -3.2], [4.4, -6.9]]) { g.beginPath(); g.arc(X(s * x), Y(y), 5, 0, 7); g.fill(); }
     }
   });
   return [map, R];
@@ -171,12 +161,19 @@ function bodyPaint() {
     g.fillStyle = "#fff"; g.fillRect(0, 0, S, S);
     const dark = (p) => { g.fillStyle = "#15121c"; g.fill(p); g.strokeStyle = "#5b5075"; g.lineWidth = 3; g.stroke(p); };
     dark(line([[-7.6, -14], [-6.2, -18.5], [0, -21.5], [6.2, -18.5], [7.6, -14], [0, -8]], true));
+    const comb = (p, spots) => { // a dark net with small lights under it
+      dark(p); g.save(); g.clip(p); g.strokeStyle = "rgba(150,160,190,.34)"; g.lineWidth = 2.2;
+      for (let y = 0, row = 0; y < S; y += 21, row++) for (let x = (row % 2) * 12; x < S; x += 24) { g.beginPath(); for (let k = 0; k <= 6; k++) { const a = (k / 6) * Math.PI * 2 + Math.PI / 6; g.lineTo(x + Math.cos(a) * 12, y + Math.sin(a) * 12); } g.stroke(); }
+      for (const [x, y, c] of spots) { const s = g.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), 60); s.addColorStop(0, "#fff"); s.addColorStop(0.12, c); s.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = s; g.fillRect(X(x) - 60, Y(y) - 60, 120, 120); }
+      g.restore();
+    };
     for (const s of [-1, 1]) {
+      comb(line([[s * 3.2, -41.2], [s * 7.6, -41.8], [s * 8.2, -46], [s * 7.2, -51.5], [s * 3.4, -51.2], [s * 2.6, -46]], true), [[s * 5.2, -44.2, "#59d8ff"], [s * 6.2, -49.6, "#ffb14a"]]);
+      dark(line([[s * 6.6, -22.6], [s * 11.2, -21.4], [s * 11.4, -22.8], [s * 7.2, -24.4]], true)); g.fillStyle = "#ffb14a"; for (let i = 0; i < 6; i++) g.fillRect(X(s * (7.4 + i * 0.6)) - 3, Y(-22.6 + i * 0.13), 6, 18);
       dark(line([[s * 17, -36], [s * 12.4, -38.5], [s * 9.4, -46], [s * 9, -53], [s * 11, -62], [s * 20, -68], [s * 24, -50]], true));
       seam(g, line([[s * 7.6, -18.5], [s * 11.5, -23], [s * 13.6, -29], [s * 13.2, -35.5]]), 3);
       seam(g, line([[s * 13.2, -35.5], [s * 8, -39.4], [s * 2.6, -38.2], [0, -36.6]]), 3);
-      g.fillStyle = "#3b334c"; for (const [x, y] of [[9.6, -19], [14.4, -24], [6.4, -50], [7, -58]]) { g.beginPath(); g.arc(X(s * x), Y(y), 7, 0, 7); g.fill(); }
-      g.fillStyle = "rgba(48,42,62,.85)"; for (let i = 0; i < 4; i++) g.fillRect(X(s * 5.2) - 26, Y(-43 - i * 1.3), 52, 8);
+      g.fillStyle = "#3b334c"; for (const [x, y] of [[9.6, -19], [14.4, -24], [7, -58]]) { g.beginPath(); g.arc(X(s * x), Y(y), 7, 0, 7); g.fill(); }
     }
     seam(g, line([[0, -29.5], [0, -36.6]]), 3); seam(g, line([[0, -36.6], [0, -50], [0, -66]]), 3);
     seam(g, line([[-9.2, -53], [0, -55], [9.2, -53]]), 3);
@@ -204,17 +201,17 @@ async function loadHead(url) {
   return { g, names, info };
 }
 
-function eyeTexture() {
-  return texture(1024, 1024, (g, w, h) => { // the pole of the sphere looks forward, rows are rings around the pupil
-    const rnd = dice(5), deg = h / 180;
-    g.fillStyle = "#ece5e2"; g.fillRect(0, 0, w, h);
-    const edge = g.createLinearGradient(0, 24 * deg, 0, 70 * deg); edge.addColorStop(0, "rgba(255,255,255,0)"); edge.addColorStop(1, "rgba(190,160,180,.6)"); g.fillStyle = edge; g.fillRect(0, 24 * deg, w, h);
-    const iris = g.createLinearGradient(0, 10 * deg, 0, 29 * deg);
-    iris.addColorStop(0, "#a9b8a0"); iris.addColorStop(0.3, "#7f9aa0"); iris.addColorStop(0.8, "#466070"); iris.addColorStop(1, "#1a2630");
-    g.fillStyle = iris; g.fillRect(0, 0, w, 29 * deg);
-    for (let i = 0; i < 420; i++) { g.strokeStyle = rnd() < 0.5 ? "rgba(215,235,255,.3)" : "rgba(25,18,60,.3)"; g.lineWidth = 1 + rnd() * 2; const x = rnd() * w; g.beginPath(); g.moveTo(x, 9 * deg); g.lineTo(x + rnd() * 8 - 4, (17 + rnd() * 11) * deg); g.stroke(); }
-    const rim = g.createLinearGradient(0, 27 * deg, 0, 31 * deg); rim.addColorStop(0, "rgba(20,14,40,0)"); rim.addColorStop(0.5, "rgba(20,14,40,.9)"); rim.addColorStop(1, "rgba(20,14,40,0)"); g.fillStyle = rim; g.fillRect(0, 27 * deg, w, 4 * deg);
-    g.fillStyle = "#07060d"; g.fillRect(0, 0, w, 11.5 * deg);
+function eyeTexture(onlyLight) { // the pole of the sphere looks forward, rows are rings around the pupil
+  return texture(1024, 1024, (g, w, h) => {
+    const deg = h / 180, ring = (from, to, c) => { g.fillStyle = c; g.fillRect(0, from * deg, w, (to - from) * deg); };
+    ring(0, 180, onlyLight ? "#000" : "#dfe1ea");
+    if (!onlyLight) {
+      const edge = g.createLinearGradient(0, 30 * deg, 0, 72 * deg); edge.addColorStop(0, "rgba(255,255,255,0)"); edge.addColorStop(1, "rgba(120,120,160,.6)"); g.fillStyle = edge; g.fillRect(0, 30 * deg, w, h);
+      ring(0, 31, "#0b1a2b"); ring(29, 31.5, "#04070c");
+      for (let i = 0; i < 48; i++) { g.fillStyle = "rgba(120,190,230,.16)"; g.fillRect((i / 48) * w, 16 * deg, w / 150, 11 * deg); }
+    }
+    const c = onlyLight ? "#7fe4ff" : "#8fe9ff"; ring(15, 17.6, c);
+    g.fillStyle = c; for (let i = 0; i < 4; i++) g.fillRect(((i + 0.12) / 4) * w, 23.5 * deg, w * 0.19, 1.6 * deg); // four arcs
   });
 }
 
@@ -238,31 +235,37 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
 
   const light = new T.MeshBasicMaterial({ color: TONES.off, toneMapped: false }), white = shell(0xeeebf3), black = shell(0x14121a, { roughness: 0.42 }), metal = new T.MeshStandardMaterial({ color: 0x8d88a0, metalness: 1, roughness: 0.28 });
   const { g, names, info } = head3d, [faceMap, faceArea] = facePaint(info.marks);
-  const skin = painted(new T.MeshPhysicalMaterial({ color: 0xffffff, side: T.DoubleSide, roughness: 0.52, clearcoat: 0.12, clearcoatRoughness: 0.4, envMapIntensity: 0.6, sheen: 0.5, sheenRoughness: 0.5, sheenColor: 0xd87a5c }), faceMap, faceArea, "if (vRest.y < -7.9 + 0.3 * (5.0 - vRest.z)) discard;",
-    // The living face is set into a white shell: a dark joint around it and a light along the temples.
-    `vec2 oval = vRest.xy - vec2(0.0, 1.15);
-oval.x /= 6.75 - 0.10 * clamp(-oval.y, 0.0, 8.0); oval.y /= oval.y > 0.0 ? 7.6 : 8.7;
-float inFace = vRest.z > 0.0 ? (1.0 - length(oval)) * 7.0 : -5.0;
-float living = smoothstep(-0.02, 0.04, inFace);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.90, 0.89), 0.13);
-vec3 casing = vec3(0.86, 0.84, 0.89);
-float panel = min(abs(vRest.x) + (vRest.y > 8.0 ? 0.0 : 9.0), min(abs(abs(vRest.x) - 4.2 - 0.12 * (vRest.z - 4.0)) + (vRest.y > 8.6 ? 0.0 : 9.0), abs(length(vec2(vRest.y - 1.4, vRest.z + 1.2)) - 5.6) + (abs(vRest.x) > 5.0 ? 0.0 : 9.0)));
-casing *= mix(0.22, 1.0, smoothstep(0.035, 0.085, panel));
-diffuseColor.rgb = mix(casing, diffuseColor.rgb, living);
-diffuseColor.rgb *= mix(0.05, 1.0, smoothstep(0.07, 0.15, abs(inFace + 0.1)));`, light.color);
+  const skin = painted(shell(0xf1eef4, { side: T.DoubleSide, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.2 }), faceMap, faceArea, "if (vRest.y < -7.9 + 0.3 * (5.0 - vRest.z)) discard;",
+    // A white mask in front, graphite behind it, and a dark joint between them.
+    `float mask = vRest.z - (2.7 - 0.05 * max(vRest.y - 3.0, 0.0) - 0.4 * max(-2.0 - vRest.y, 0.0));
+diffuseColor.rgb = mix(vec3(0.035, 0.034, 0.05), diffuseColor.rgb, smoothstep(-0.05, 0.05, mask));
+diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)) * 1.0);`);
   const inside = new T.MeshStandardMaterial({ color: 0x5a2836, roughness: 0.6 });
   const face = new T.Mesh(g, [skin, inside, new T.MeshStandardMaterial({ color: 0x6d5566, roughness: 0.7 }), new T.MeshPhysicalMaterial({ color: 0xa8515f, roughness: 0.35, clearcoat: 0.6 }), new T.MeshPhysicalMaterial({ color: 0xf6f3ee, roughness: 0.25, clearcoat: 1 })]);
   face.castShadow = face.receiveShadow = true; face.frustumCulled = false;
   const head = new T.Group(), inner = new T.Group(), pivot = new T.Vector3(0, -9, -1); head.position.copy(pivot); inner.position.copy(pivot).negate(); head.add(inner); inner.add(face);
-  const eyeMap = eyeTexture(), eyes = info.eyes.map(({ c, r }) => {
-    const e = new T.Mesh(new T.SphereGeometry(r, 48, 48).rotateX(Math.PI / 2), new T.MeshPhysicalMaterial({ map: eyeMap, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.9 }));
+  const eyeMap = eyeTexture(false), eyeLight = eyeTexture(true), eyes = info.eyes.map(({ c, r }) => {
+    const e = new T.Mesh(new T.SphereGeometry(r, 48, 48).rotateX(Math.PI / 2), new T.MeshPhysicalMaterial({ map: eyeMap, emissive: 0xffffff, emissiveMap: eyeLight, emissiveIntensity: 0.9, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 0.9 }));
     e.position.set(...c); e.receiveShadow = true; inner.add(e); return e;
   });
+  const ray = new T.Raycaster(); face.updateMatrixWorld();
+  for (const s of [-1, 1]) for (const [x, y, size, lit] of [[6.1, 6.7, 0.62, true], [6.75, 4.7, 0.34, false]]) { // lamps on the temples
+    ray.set(new T.Vector3(s * x, y, 40), new T.Vector3(0, 0, -1)); const hit = ray.intersectObject(new T.Mesh(g, new T.MeshBasicMaterial({ side: T.DoubleSide })))[0]; if (!hit) continue;
+    const lampGroup = new T.Group(); lampGroup.position.copy(hit.point); lampGroup.lookAt(hit.point.clone().add(hit.face.normal));
+    lampGroup.add(new T.Mesh(new T.TorusGeometry(size, size * 0.28, 14, 40), metal), new T.Mesh(new T.CylinderGeometry(size, size, 0.2, 40).rotateX(Math.PI / 2), black));
+    if (lit) { const dot = new T.Mesh(new T.SphereGeometry(size * 0.55, 24, 16), light); dot.scale.z = 0.5; dot.position.z = 0.08; lampGroup.add(dot); }
+    inner.add(lampGroup);
+  }
+  const arc = (x, y, z, tube, depth, m) => { // a frame over the head, from ear to ear
+    const line = new T.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => { const a = (i / 40) * Math.PI; return new T.Vector3(Math.cos(a) * x, 1.2 + Math.sin(a) * y, 0); }));
+    const b = new T.Mesh(new T.TubeGeometry(line, 90, tube, 16), m); b.scale.z = depth; b.position.z = z; b.castShadow = true; inner.add(b);
+  };
+  arc(8.35, 12.75, -1.4, 0.62, 3, black); arc(8.6, 13.05, -1.1, 0.34, 1.6, metal); arc(8.5, 12.98, 0.35, 0.09, 1, light);
   for (const s of [-1, 1]) { // ear pads with a light ring
     const pad = new T.Group(), disc = (r1, r2, h, m, x) => { const d = new T.Mesh(new T.CylinderGeometry(r1, r2, h, 56).rotateZ(Math.PI / 2), m); d.position.x = x; d.castShadow = true; pad.add(d); };
     disc(3.5, 3.5, 2.4, black, 0); disc(3.05, 3.4, 0.7, white, 1.4); disc(1.7, 1.9, 0.5, black, 1.8);
     const ring = new T.Mesh(new T.TorusGeometry(2.35, 0.17, 12, 56).rotateY(Math.PI / 2), light); ring.position.x = 1.76; pad.add(ring);
-    pad.position.set(s * 8.3, 1.4, -1.2); pad.scale.set(s * 0.8, 0.86, 0.86); inner.add(pad);
+    pad.position.set(s * 8.3, 1.4, -1.2); pad.scale.set(s * 0.62, 0.74, 0.74); inner.add(pad);
   }
   const body = new T.Group(), torso = lathe([[-15.5, 5.2, 4.8, -1.5], [-17.5, 8.5, 5.8, -1.4], [-19.6, 14, 6.6, -1.2], [-22.5, 16.6, 7.6, -0.8], [-27, 15.6, 8.8, 0], [-32, 14.4, 9.6, 0.4], [-38, 12.6, 8.8, 0.2], [-46, 10.4, 7.6, 0], [-54, 11.2, 8, 0], [-70, 15, 9.8, 0]], (p) => {
     if (p[2] > 0) for (const s of [-1, 1]) p[2] += 2.9 * Math.exp(-(((p[0] - s * 6.3) / 4.5) ** 2 + ((p[1] + 31) / (p[1] > -31 ? 5.8 : 4.4)) ** 2));
