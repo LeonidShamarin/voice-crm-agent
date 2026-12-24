@@ -1,0 +1,57 @@
+# Local EspoCRM for development, tests and the portfolio demo. Fictional data only.
+name: voice-crm
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: ${ESPO_DB_PASSWORD:-local-dev-only}
+      MARIADB_DATABASE: espocrm
+      MARIADB_USER: espocrm
+      MARIADB_PASSWORD: ${ESPO_DB_PASSWORD:-local-dev-only}
+    volumes: ["espo-db:/var/lib/mysql"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      retries: 20
+  espocrm:
+    image: espocrm/espocrm:10.1.9
+    environment:
+      ESPOCRM_DATABASE_HOST: db
+      ESPOCRM_DATABASE_USER: espocrm
+      ESPOCRM_DATABASE_PASSWORD: ${ESPO_DB_PASSWORD:-local-dev-only}
+      ESPOCRM_ADMIN_USERNAME: ${ESPO_USERNAME:-admin}
+      ESPOCRM_ADMIN_PASSWORD: ${ESPO_PASSWORD:-local-dev-only}
+      ESPOCRM_SITE_URL: http://localhost:8089
+    volumes:
+      - espo-data:/var/www/html/data
+      - espo-custom:/var/www/html/custom
+      - espo-client:/var/www/html/client/custom
+    ports: ["127.0.0.1:8089:80"]
+    mem_limit: 768m
+    depends_on: { db: { condition: service_healthy } }
+  # docker compose --profile agent up -d --build, then http://localhost:7860
+  agent:
+    profiles: ["agent"]
+    build: .
+    environment:
+      PROFILE: portfolio
+      ESPO_URL: http://espocrm/
+      ESPO_LINK: http://localhost:8089/
+      ESPO_USERNAME: ${ESPO_USERNAME:-admin}
+      ESPO_PASSWORD: ${ESPO_PASSWORD:-local-dev-only}
+      ACCESS_CODE: ${ACCESS_CODE:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_API_KEY_2: ${GEMINI_API_KEY_2:-}
+      GEMINI_API_KEY_3: ${GEMINI_API_KEY_3:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_API_KEY_2: ${GROQ_API_KEY_2:-}
+    ports: ["127.0.0.1:7860:7860"]
+    mem_limit: 1g
+    memswap_limit: 1g
+    depends_on: [espocrm]
+volumes:
+  espo-db:
+  espo-data:
+  espo-custom:
+  espo-client:

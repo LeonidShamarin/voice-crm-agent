@@ -1,0 +1,5 @@
+# Own EspoCRM from docker-compose, English and Ukrainian.
+title = "Voice CRM Agent"
+languages = ["en", "uk"]
+crm_url = "http://localhost:8089/"
+crm_username = "admin"

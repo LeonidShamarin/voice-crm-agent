@@ -1,0 +1,100 @@
+# Voice CRM Agent
+
+English | [Українська](README.uk.md)
+
+A voice agent that creates a contact in EspoCRM while you talk to it and watch the screen. It fills in the real web form in a browser, reads the data back, waits for a clear "yes", saves, then reloads the stored record and compares it with what was agreed.
+
+![Demo: the agent fills the form, accepts a correction and saves](docs/demo.gif)
+
+You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. English and Ukrainian.
+
+## Why it is built this way
+
+A language model is good at conversation and bad at promises: it can call "save" too early or say "saved" when nothing was saved. So **the model proposes and the code decides**:
+
+| Rule | How it is enforced |
+|---|---|
+| No saving without consent | `save_contact` works only after a read-back of the current form version and a clear "yes" said after it, or the Confirm button |
+| "Yes, but change the name" is not a yes | only known words of agreement count; any other word means "ask again" |
+| A change cancels an earlier "yes" | every edit raises the form version, and the "yes" belongs to one version |
+| "Saved" must be true | the record is reopened from the server and compared field by field |
+| An unclear result is not repeated | if the CRM does not answer, the agent says so and does not press Save twice |
+| No invented data | an email ending the user did not say (a guessed ".com") is refused |
+| A false "it is saved" is corrected | the agent's own words are checked against the real state |
+
+## How it works
+
+```
+browser: microphone, sound, CRM picture, chat
+   |  one WebSocket
+FastAPI: session, limits, access code
+   |-- voice: Gemini Live (speech to speech), reserve: Groq (Whisper + LLM + browser voice)
+   |-- tools with rules: open form, set field, read, ask to confirm, save, cancel
+   |-- Playwright: types into EspoCRM, sends the picture back
+```
+
+- **Interruptions**: when the user starts talking, the sound stops at once and late audio of the old answer is dropped.
+- **Failures**: if the voice provider disconnects, the next key, model or provider takes over with the current state of the form. A save that has already started is always finished and its result reported.
+- **Limits**: one session at a time, 10 minutes, 60 sessions a day, one browser. The container runs within 1 GB (about 400 MB in use during a session).
+
+## Results
+
+A simulated user talks to the running agent by voice or text, and the CRM's API is the judge: every field must match, and nothing extra may be stored. 24 December 2026, Gemini Live, local EspoCRM:
+
+| | |
+|---|---|
+| Final version, 15 scenarios, 2 rounds | 30 of 30 passed |
+| Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
+| From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
+| Sound stops after an interruption | about 0.3 s (2 measurements) |
+| Unit tests | 188 |
+| Driver and rules on a live EspoCRM | 13 of 13 checks |
+
+Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.
+
+30 of 30 is a small sample, not a promise. Earlier rounds did fail, and the failures shaped the code and the tests:
+
+- "Fisher" was stored as "Fischer": now the surname is always spelled back.
+- The model completed "martin@example" with ".com": now the code refuses an ending that was not said.
+- With a strong accent "anna" became "n" in an email. The agent read it back correctly, but the simulated user did not check. Now it checks all fields like a person would, and corrections are counted (none were needed in the final rounds).
+- The reserve voice lost the surname when the user paused in the middle of a sentence. Fixed, then checked in 2 scenarios only.
+
+## Run it
+
+You need Docker, Python 3.12 and a Gemini API key (the free tier is enough).
+
+```bash
+cp .env.example .env            # put GEMINI_API_KEY there; GROQ_API_KEY is optional
+docker compose up -d            # local EspoCRM on http://localhost:8089, admin / local-dev-only
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # Linux: .venv/bin/pip
+.venv/Scripts/playwright install --no-shell chromium
+ESPO_PASSWORD=local-dev-only .venv/Scripts/python main.py               # http://localhost:7860
+```
+
+Everything in containers: set `ACCESS_CODE` in `.env`, then `docker compose --profile agent up -d --build`.
+
+`PROFILE=public_demo` works with the public EspoCRM demo instead of the local one. That demo is shared by everybody, so use made-up data only.
+
+If you publish the service, set `ACCESS_CODE`: without it the server refuses to start on a public address. The code can be part of the link: `https://host/#code=...`.
+
+## Tests
+
+```bash
+powershell scripts/run_tests_capped.ps1    # unit tests in a container with a memory limit
+python scripts/check_crm.py                # driver and rules against a live EspoCRM, no AI
+bash scripts/get_voices.sh                 # open Piper voices for the next command
+VOICES=mixed bash scripts/eval_parallel.sh # a simulated user talks to the running agent
+```
+
+For the last two: `pip install -r requirements-eval.txt`.
+
+## Limits
+
+- It creates contacts and does nothing else: no deleting, searching or editing of saved records.
+- The simulated user is synthetic speech. Real microphones, echo and noisy rooms were tested much less. Headphones help.
+- Names that sound the same (Fisher, Fischer) cannot be told apart by ear, so the agent always spells the surname.
+- The reserve voice is slower and sounds simpler than the main one.
+- The driver relies on the page markup of EspoCRM (tested with 10.1.9 and the public demo). A big change of the interface would need new selectors.
+- On the free tier Google may use the conversations, so real personal data must not be used there.
+
+The test voices are [Piper](https://github.com/OHF-Voice/piper1-gpl) models trained on L2-ARCTIC (CC BY-NC 4.0), VCTK (CC BY 4.0) and Ukrainian TTS (CC0). They are downloaded for tests and are not part of this repository.

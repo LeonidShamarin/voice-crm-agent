@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice CRM Agent</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Voice CRM Agent</h1>
+  <div class="controls">
+    <select id="language" aria-label="Language"></select>
+    <input id="code" type="password" autocomplete="off" hidden>
+    <button id="start" class="primary"></button>
+    <button id="mic" hidden aria-pressed="false"></button>
+    <button id="stop" hidden></button>
+  </div>
+</header>
+<p id="notice" role="status"></p>
+<main>
+  <section class="screen">
+    <img id="frame" alt="CRM screen" hidden>
+    <div id="placeholder"></div>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="row"><span id="stateLabel"></span><strong id="state" data-status="idle"></strong></div>
+      <dl id="values"></dl>
+      <a id="record" target="_blank" rel="noopener noreferrer" hidden></a>
+      <div id="decision" hidden>
+        <button id="confirm" class="primary"></button>
+        <button id="cancel"></button>
+      </div>
+    </div>
+    <div id="chat" class="card" aria-live="polite"></div>
+    <form id="form">
+      <input id="text" maxlength="500" autocomplete="off" disabled>
+      <button id="send" disabled></button>
+    </form>
+  </aside>
+</main>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

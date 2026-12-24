@@ -1,0 +1,196 @@
+"""EspoCRM driven through its web interface. All selectors live in this file."""
+
+import re
+
+from playwright.async_api import Browser, BrowserContext, Page
+from playwright.async_api import Error as PlaywrightError
+
+from .base import CrmError, SaveResult, Values
+
+ESPO_FIELD = {
+    "first_name": "firstName",
+    "last_name": "lastName",
+    "email": "emailAddress",
+    "phone": "phoneNumber",
+}
+CREATE = '#main a[data-action="create"]'
+SAVE = '#main button[data-name="save"][data-action="save"]'
+CANCEL = '#main button[data-name="cancel"][data-action="cancel"]'
+MODAL = ".modal-dialog:visible"
+CLEAR_ERRORS = """() => {
+    document.querySelectorAll('.has-error').forEach(e => e.classList.remove('has-error'));
+    document.querySelectorAll('.popover').forEach(e => e.remove());
+}"""
+VIEWPORT = {"width": 1100, "height": 700}
+TYPE_DELAY_MS = 12
+SAVE_POLL_MS = 150
+SAVE_TIMEOUT_MS = 15000
+
+
+class EspoDriver:
+    def __init__(self, browser: Browser, url: str, username: str = "", password: str = ""):
+        self._browser = browser
+        self._url = url.rstrip("/") + "/"
+        self._username = username
+        self._password = password
+        self._ctx: BrowserContext | None = None
+        self.page: Page | None = None
+
+    async def start(self) -> None:
+        self._ctx = await self._browser.new_context(viewport=VIEWPORT, locale="en-US")
+        self.page = await self._ctx.new_page()
+        self.page.set_default_timeout(15000)
+        try:
+            await self.page.goto(self._url)
+            await self.page.locator("#btn-login").wait_for()
+            if self._username:
+                await self.page.fill("#field-userName", self._username)
+                await self.page.fill("#field-password", self._password)
+            await self.page.locator("#btn-login").click()
+            await self.page.locator('a[href="#Contact"]').first.wait_for(state="attached")
+        except PlaywrightError as e:
+            raise CrmError("The CRM did not open. It may be down or slow right now.") from e
+
+    async def close(self) -> None:
+        if self._ctx:
+            ctx, self._ctx, self.page = self._ctx, None, None
+            await ctx.close()
+
+    def _input(self, name: str):
+        if name == "phone":
+            return self.page.locator("#main input.phone-number").first
+        espo = ESPO_FIELD[name]
+        return self.page.locator(
+            f'input[data-name="{espo}"], .field[data-name="{espo}"] input:not([type="hidden"])'
+        ).last
+
+    async def _value(self, name: str) -> str:
+        box = self._input(name)
+        if name == "phone":  # the box hides the country code, the widget knows the full number
+            full = await box.evaluate("el => (el.value && el.iti && el.iti.getNumber()) || ''")
+            if full:
+                return full
+        return await box.input_value()
+
+    async def _go_to_list(self) -> None:
+        """Wait for the contact list, agreeing to leave an unsaved form if EspoCRM asks."""
+        create = self.page.locator(CREATE).first
+        leave = self.page.locator(MODAL).locator('[data-name="confirm"]')
+        await create.or_(leave).first.wait_for()
+        if await leave.count():
+            await leave.first.click()
+            await create.wait_for()
+
+    async def _highlight(self, locator) -> None:
+        await locator.evaluate(
+            """el => {
+                document.querySelectorAll('[data-va]').forEach(e => {
+                    e.style.boxShadow = ''; e.removeAttribute('data-va'); });
+                el.dataset.va = '1';
+                el.style.boxShadow = '0 0 0 3px #f59e0b';
+                el.scrollIntoView({block: 'center'});
+            }"""
+        )
+
+    async def open_form(self) -> None:
+        try:
+            # A detour makes EspoCRM build a clean form even if one is already open.
+            await self.page.goto(self._url + "#Contact")
+            await self._go_to_list()
+            await self.page.goto(self._url + "#Contact/create")
+            await self._input("last_name").wait_for()
+        except PlaywrightError as e:
+            raise CrmError("The contact form did not open.") from e
+
+    async def set_field(self, name: str, value: str) -> str:
+        box = self._input(name)
+        try:
+            await self._highlight(box)
+            await box.fill("")
+            if name == "phone":
+                # The country widget steals focus when "+" is typed, so paste the number.
+                await box.fill(value)
+            elif value:
+                await box.press_sequentially(value, delay=TYPE_DELAY_MS)
+            await box.dispatch_event("change")
+            return await self._value(name)
+        except PlaywrightError as e:
+            raise CrmError(f"The field {name} could not be filled.") from e
+
+    async def read_form(self) -> Values:
+        try:
+            return {n: (await self._value(n)).strip() for n in ESPO_FIELD}
+        except PlaywrightError as e:
+            raise CrmError("The contact form is not on the screen.") from e
+
+    async def _errors(self) -> list[str]:
+        texts = await self.page.locator(".popover").all_inner_texts()
+        return [t.strip() for t in texts if t.strip()]
+
+    async def save(self, allow_duplicate: bool = False) -> SaveResult:
+        page = self.page
+        button = page.locator(SAVE).first
+        try:
+            await self._highlight(button)
+            # Marks of an earlier rejection stay on the page and would look like a new one.
+            await page.evaluate(CLEAR_ERRORS)
+            await button.click()
+        except PlaywrightError as e:
+            # The click may have reached the page, so the outcome is not known.
+            return SaveResult("unknown", messages=[type(e).__name__])
+        duplicate_accepted = False
+        for _ in range(SAVE_TIMEOUT_MS // SAVE_POLL_MS):
+            try:
+                if m := re.search(r"#Contact/view/(\w+)", page.url):
+                    return SaveResult("saved", record_id=m[1])
+                modal = page.locator(MODAL).filter(has=page.locator('[data-name="save"]'))
+                if await modal.count() and not duplicate_accepted:
+                    if not allow_duplicate:
+                        found = await modal.locator("tbody tr, .list-row").all_inner_texts()
+                        await modal.locator('[data-name="cancel"]').first.click()
+                        await modal.wait_for(state="hidden")
+                        return SaveResult(
+                            "duplicate", messages=[" ".join(t.split()) for t in found][:3]
+                        )
+                    await modal.locator('[data-name="save"]').first.click()
+                    duplicate_accepted = True
+                elif await page.locator(".has-error").count():
+                    return SaveResult("invalid", messages=await self._errors())
+                await page.wait_for_timeout(SAVE_POLL_MS)
+            except PlaywrightError as e:
+                return SaveResult("unknown", messages=[type(e).__name__])
+        return SaveResult("unknown", messages=["timeout"])
+
+    async def read_record(self, record_id: str) -> Values:
+        """Reload the page so the values come from the server, not from the form's memory."""
+        page = self.page
+        try:
+            await page.goto(f"{self._url}#Contact/view/{record_id}")
+            await page.reload()
+            await page.locator('.field[data-name="emailAddress"]').first.wait_for()
+            name_cell = page.locator('.field[data-name="name"]').first
+            name = " ".join((await name_cell.inner_text()).split())
+            email = page.locator('.field[data-name="emailAddress"] [data-email-address]').first
+            phone = page.locator('.field[data-name="phoneNumber"] [data-phone-number]').first
+            return {
+                "name": name,
+                "email": await email.get_attribute("data-email-address")
+                if await email.count()
+                else "",
+                "phone": await phone.get_attribute("data-phone-number")
+                if await phone.count()
+                else "",
+            }
+        except PlaywrightError as e:
+            raise CrmError("The saved record could not be opened for checking.") from e
+
+    async def discard(self) -> None:
+        try:
+            button = self.page.locator(CANCEL).first
+            if await button.count():
+                await button.click()
+            else:  # the form has already gone, for example after an earlier slow cancel
+                await self.page.goto(self._url + "#Contact")
+            await self._go_to_list()
+        except PlaywrightError as e:
+            raise CrmError("The contact list did not open after cancelling.") from e

@@ -1,0 +1,35 @@
+"""What the agent needs from a CRM. Everything EspoCRM-specific stays in espo.py."""
+
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+FIELDS = ("first_name", "last_name", "email", "phone")
+Values = dict[str, str]
+
+SaveStatus = Literal["saved", "duplicate", "invalid", "unknown"]
+
+
+@dataclass
+class SaveResult:
+    status: SaveStatus
+    record_id: str | None = None
+    messages: list[str] = field(default_factory=list)
+
+
+class CrmError(RuntimeError):
+    """The CRM did not do what was asked. The message is safe to show to the user."""
+
+
+class CrmDriver(Protocol):
+    async def open_form(self) -> None: ...
+    async def set_field(self, name: str, value: str) -> str:
+        """Fill a field and return what the form really contains afterwards."""
+        ...
+
+    async def read_form(self) -> Values: ...
+    async def save(self, allow_duplicate: bool = False) -> SaveResult: ...
+    async def read_record(self, record_id: str) -> Values:
+        """Open the stored record from scratch and read it back."""
+        ...
+
+    async def discard(self) -> None: ...
