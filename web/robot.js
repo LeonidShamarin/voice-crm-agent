@@ -1,63 +1,20 @@
 // Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
-// The 3D assistant: a white android in a support centre. The face is our own mix, built from the
-// ICT-FaceKit parts (MIT licence, see web/vendor/LICENSES.txt); body, eyes and room are made here.
+// The 3D assistant: a white android in an office. The face is our own mix, built from the
+// ICT-FaceKit parts (MIT licence, see web/vendor/LICENSES.txt); body and eyes are made here, the office
+// behind her is a generated picture (office.jpg).
 import * as T from "./vendor/three.module.min.js";
 
 const TONES = { off: 0x8f7bd8, listening: 0x35d07f, hearing: 0x35d07f, thinking: 0xffb020, speaking: 0x5b8cff, muted: 0x9aa3b2 };
 
 function canvas(w, h, draw) {
   const c = document.createElement("canvas"); c.width = w; c.height = h;
-  draw(c.getContext("2d"), w, h); return c;
+  draw(c.getContext("2d", { willReadFrequently: true }), w, h); return c;
 }
 function texture(w, h, draw) {
   const t = new T.CanvasTexture(canvas(w, h, draw));
   t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-function dice(seed) { return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; }
-const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); return b; };
 
-// ---------- the room ----------
-function buildRoom() { // a support centre: an arc of screens with contacts, their links and the voice
-  const room = new T.Scene(), rnd = dice(41), W = 900, H = 1200, blue = "#6fb7ff", mint = "#5fe3c0", violet = "#a894ff", warm = "#ffc27a";
-  room.background = texture(16, 512, (g, w, h) => { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, "#0d1a33"); s.addColorStop(0.55, "#24426f"); s.addColorStop(0.7, "#3a6296"); s.addColorStop(1, "#0e1a30"); g.fillStyle = s; g.fillRect(0, 0, w, h); });
-  const pill = (g, x, y, w, h, c, r = h / 2) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
-  const face = (g, x, y, r, c) => { // a simple portrait sign
-    g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.globalAlpha = 0.28; g.fill(); g.globalAlpha = 1; g.lineWidth = r * 0.07; g.strokeStyle = c; g.stroke(); g.clip();
-    g.fillStyle = c; g.beginPath(); g.arc(x, y - r * 0.18, r * 0.34, 0, 7); g.fill(); g.beginPath(); g.ellipse(x, y + r * 0.82, r * 0.62, r * 0.55, 0, 0, 7); g.fill(); g.restore();
-  };
-  const tick = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = "#0b1730"; g.lineWidth = r * 0.24; g.lineCap = g.lineJoin = "round"; g.beginPath(); g.moveTo(x - r * 0.42, y + r * 0.04); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.32); g.stroke(); };
-  const grey = (a) => `rgba(190,214,255,${a})`;
-  const card = (g, y, c, done) => { pill(g, 70, y, W - 140, 190, "rgba(120,165,235,.13)", 30); g.strokeStyle = grey(0.2); g.lineWidth = 3; g.stroke(); face(g, 172, y + 95, 56, c); pill(g, 262, y + 48, 300, 26, grey(0.8)); pill(g, 262, y + 92, 390, 16, grey(0.36)); pill(g, 262, y + 124, 240, 16, grey(0.24)); if (done) tick(g, W - 142, y + 95, 32, mint); else { g.strokeStyle = grey(0.4); g.lineWidth = 6; g.beginPath(); g.arc(W - 142, y + 95, 28, 0, 7); g.stroke(); } };
-  const screens = [
-    (g) => { // who knows whom
-      const nodes = Array.from({ length: 13 }, (_, i) => [130 + (i % 3) * 310 + rnd() * 60, 150 + Math.floor(i / 3) * 225 + rnd() * 70]);
-      g.strokeStyle = "rgba(125,175,255,.4)"; g.lineWidth = 4; nodes.forEach((a, i) => nodes.forEach((b, j) => { if (j > i && Math.hypot(a[0] - b[0], a[1] - b[1]) < 390) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); } }));
-      nodes.forEach(([x, y], i) => { g.fillStyle = "#11233f"; const r = i % 4 ? 46 : 74; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); face(g, x, y, r, [blue, violet, mint, warm][i % 4]); });
-    },
-    (g) => { pill(g, 70, 80, 330, 34, grey(0.75)); pill(g, W - 230, 78, 160, 40, "rgba(95,227,192,.3)"); [blue, violet, warm, mint].forEach((c, i) => card(g, 176 + i * 232, c, i !== 2)); },
-    (g) => { // calm dots behind the head
-      for (let y = 60; y < H - 40; y += 46) for (let x = 50; x < W - 30; x += 46) { const d = Math.hypot((x - W / 2) / 420, (y - 520) / 480); g.fillStyle = `rgba(140,190,255,${0.05 + 0.24 * Math.max(0, Math.sin(d * 9) * (1.25 - d))})`; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
-    },
-    (g) => { // the voice and what was said
-      for (let i = 0; i < 44; i++) { const t = i / 43, k = Math.sin(t * Math.PI) * (0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))), bh = 24 + 270 * k; pill(g, 74 + i * 17.4, 270 - bh / 2, 9, bh, i < 27 ? mint : "rgba(111,183,255,.5)"); }
-      [[70, 500, 470, blue], [W - 70 - 540, 660, 540, mint], [70, 820, 600, blue], [W - 70 - 330, 980, 330, mint]].forEach(([x, y, w, c]) => { pill(g, x, y, w, 118, c === mint ? "rgba(95,227,192,.2)" : "rgba(111,183,255,.2)", 34); pill(g, x + 40, y + 34, w - 120, 18, grey(0.7)); pill(g, x + 40, y + 68, (w - 80) * 0.55, 16, grey(0.36)); });
-    },
-    (g) => { // results of the day
-      g.lineWidth = 40; g.lineCap = "round"; [[230, blue, 0.78], [165, violet, 0.6], [100, mint, 0.86]].forEach(([r, c, k]) => { g.strokeStyle = grey(0.12); g.beginPath(); g.arc(W / 2, 360, r, 0, 7); g.stroke(); g.strokeStyle = c; g.beginPath(); g.arc(W / 2, 360, r, -Math.PI / 2, -Math.PI / 2 + k * 2 * Math.PI); g.stroke(); });
-      for (let i = 0; i < 9; i++) { const bh = 90 + 230 * Math.abs(Math.sin(i * 1.3 + 0.6)); pill(g, 96 + i * 81, 1090 - bh, 50, bh, i === 6 ? warm : "rgba(111,183,255,.6)", 14); }
-    },
-  ];
-  const R = 250, wide = 84, high = wide * (H / W), step = 0.352, rim = new T.MeshBasicMaterial({ color: 0x0a1222 });
-  screens.forEach((draw, i) => {
-    const map = texture(W, H, (g) => { const s = g.createLinearGradient(0, 0, W * 0.4, H); s.addColorStop(0, "#2c5796"); s.addColorStop(1, "#1a3768"); g.fillStyle = s; g.fillRect(0, 0, W, H); draw(g); g.strokeStyle = "rgba(130,190,255,.75)"; g.lineWidth = 7; g.strokeRect(4, 4, W - 8, H - 8); });
-    const a = (i - 2) * step, stand = new T.Group(); stand.position.set(Math.sin(a) * R, 10, 60 - Math.cos(a) * R); stand.rotation.y = -a;
-    stand.add(box(wide + 4, high + 4, 3, rim, 0, 0, -2), new T.Mesh(new T.PlaneGeometry(wide, high), new T.MeshBasicMaterial({ map })));
-    const mirror = new T.Mesh(new T.PlaneGeometry(wide, high), new T.MeshBasicMaterial({ map, transparent: true, opacity: 0.24, side: T.DoubleSide })); mirror.scale.y = -1; mirror.position.y = -high - 14; stand.add(mirror); // the polished floor
-    room.add(stand);
-  });
-  for (const [r, y, tube, c] of [[120, 84, 1.6, 0xf3f8ff], [170, 92, 0.9, 0x9cc8ff]]) { const l = new T.Mesh(new T.TorusGeometry(r, tube, 10, 160).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: c })); l.position.set(0, y, 20); room.add(l); } // light rings on the ceiling
-  return room;
-}
 function buildReflections() { // soft boxes that the glossy shell reflects
   const s = new T.Scene(), lamp = (c, k, w, h, x, y, z) => {
     const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
@@ -209,7 +166,8 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
   const stop = () => { renderer.dispose(); renderer.forceContextLoss(); };
   const gl = renderer.getContext(), more = gl.getExtension("WEBGL_debug_renderer_info");
   if (!force && /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) { stop(); throw new Error("no graphics card"); }
-  const head3d = await loadHead(new URL("./robot.bin", import.meta.url));
+  const office = new Image(); office.src = new URL("./office.jpg", import.meta.url).href;
+  const [head3d] = await Promise.all([loadHead(new URL("./robot.bin", import.meta.url)), Promise.race([office.decode().catch(() => {}), new Promise((ok) => setTimeout(ok, 5000))])]); // no picture: a plain wall
   renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.92;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(20, 1, 10, 900);
@@ -217,7 +175,7 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
   const key = new T.DirectionalLight(0xfff6f0, 1.7); key.position.set(-50, 60, 95); key.target.position.set(0, -14, 0);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.12;
   Object.assign(key.shadow.camera, { left: -34, right: 34, top: 34, bottom: -50, near: 20, far: 220 });
-  const rim = new T.DirectionalLight(0x9cc4ff, 1.5); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0x7d9bff, 2); rim2.position.set(-70, 20, -60);
+  const rim = new T.DirectionalLight(0xffdca8, 2.6); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0xbfdcff, 1.6); rim2.position.set(-70, 20, -60);
   scene.add(key, key.target, rim, rim2, new T.HemisphereLight(0xfff0e6, 0x6a5058, 0.55));
 
   const light = new T.MeshBasicMaterial({ color: TONES.off, toneMapped: false }), white = shell(0xeeebf3), black = shell(0x14121a, { roughness: 0.42 }), metal = new T.MeshStandardMaterial({ color: 0x8d88a0, metalness: 1, roughness: 0.28 });
@@ -280,19 +238,20 @@ if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.16, 0.045, 0.06); // the inner si
   for (const s of [-1, 1]) body.add(limb(V(s * 3.9, -7, 2.2), V(s * 3.1, -18.5, 3.6), [[0, 0.42], [0.5, 0.42], [0.52, 0.7], [1, 0.7]], metal));
   body.scale.set(0.86, 0.9, 0.92); scene.add(head, body);
 
-  // The room does not move, so it is drawn once, sharp, in the resolution of the screen.
-  let width = 0, height = 0; const room = buildRoom(), back = document.createElement("canvas");
+  // The picture is drawn once for every size of the window.
+  let width = 0, height = 0; const back = document.createElement("canvas");
   function resize() {
     const w = place.clientWidth, h = place.clientHeight; if (!w || !h || (w === width && h === height)) return;
     width = w; height = h; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(w, h, false);
     const low = h < 200, need = low ? 36 : Math.max(h < 420 ? tall * 0.82 : tall, 58 / (w / h)); // the figure to the waist, shoulders always inside
     if (low) camera.setViewOffset(w, h, -w * 0.2, 0, w, h); else camera.clearViewOffset(); // the face beside the caption
     camera.aspect = w / h; camera.position.set(0, 3, need / 2 / Math.tan((camera.fov * Math.PI) / 360)); camera.lookAt(0, 20 - need / 2, 0); camera.updateProjectionMatrix();
-    const far = camera.clone(); far.clearViewOffset(); far.fov = Math.min(56, 42 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(0, 0, 90); far.lookAt(0, 2, -200); far.updateProjectionMatrix();
-    renderer.render(room, far);
-    back.width = view.width; back.height = view.height; const c = back.getContext("2d"); c.drawImage(view, 0, 0);
-    const shade = c.createRadialGradient(back.width / 2, back.height * 0.45, back.height * 0.2, back.width / 2, back.height * 0.5, back.width * 0.75);
-    shade.addColorStop(0, "rgba(4,8,18,.06)"); shade.addColorStop(1, "rgba(4,8,18,.38)"); c.fillStyle = shade; c.fillRect(0, 0, back.width, back.height); // she stays the brightest
+    back.width = view.width; back.height = view.height; const c = back.getContext("2d"), W = back.width, H = back.height;
+    c.fillStyle = "#c9d6e2"; c.fillRect(0, 0, W, H);
+    if (office.naturalWidth) { // fills the window like "cover"
+      const k = Math.max(W / office.naturalWidth, H / office.naturalHeight), pw = office.naturalWidth * k, ph = office.naturalHeight * k;
+      c.imageSmoothingQuality = "high"; c.drawImage(office, (W - pw) * 0.46, (H - ph) * 0.4, pw, ph);
+    }
   }
   resize(); place.replaceChildren(back, view); const watcher = new ResizeObserver(resize); watcher.observe(place);
 
