@@ -675,3 +675,16 @@ async def test_extra_fields_are_saved_and_never_asked_for(box, crm):
     box.user_said("yes")
     crm.stored_override = {"note": ""}  # the CRM has lost the note
     assert (await box.call("save_contact"))["fields"] == ["note"]
+
+
+@pytest.mark.parametrize(("answer", "created"), [("yes", True), ("no", False)])
+async def test_company_is_created_only_after_a_yes(box, crm, answer, created):
+    company = {"field": "company", "value": "Blue Fern"}
+    assert (await box.call("set_field", {"field": "company", "value": "Northwind"}))["ok"]
+    box.user_said("The company is Blue Fern")
+    assert (await box.call("set_field", company))["error"] == "no_such_company"
+    assert (await box.call("set_field", company))["error"] == "no_such_company"  # nobody answered
+    box.agent_spoke("Create it?")
+    box.user_said(answer)
+    assert (await box.call("set_field", company))["ok"] is created
+    assert ("Blue Fern" in crm.companies) is created

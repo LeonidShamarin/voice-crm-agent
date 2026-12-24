@@ -2,17 +2,19 @@
 """EspoCRM driven through its web interface. All selectors live in this file."""
 
 import re
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
-from .base import EXTRA_FIELDS, CrmError, SaveResult, Values
+from .base import EXTRA_FIELDS, CrmError, NoSuchCompany, SaveResult, Values
 
 ESPO_FIELD = {
     "first_name": "firstName",
     "last_name": "lastName",
     "email": "emailAddress",
     "phone": "phoneNumber",
+    "company": "accounts",
     "city": "addressCity",
     "country": "addressCountry",
     "note": "description",
@@ -21,6 +23,8 @@ CREATE = '#main a[data-action="create"]'
 SAVE = '#main button[data-name="save"][data-action="save"]'
 CANCEL = '#main button[data-name="cancel"][data-action="cancel"]'
 MODAL = ".modal-dialog:visible"
+COMPANY = '#main .field[data-name="accounts"]'
+SUGGESTION = ".autocomplete-suggestions:visible .autocomplete-suggestion"
 CLEAR_ERRORS = """() => {
     document.querySelectorAll('.has-error').forEach(e => e.classList.remove('has-error'));
     document.querySelectorAll('.popover').forEach(e => e.remove());
@@ -29,6 +33,10 @@ VIEWPORT = {"width": 1100, "height": 700}
 TYPE_DELAY_MS = 12
 SAVE_POLL_MS = 150
 SAVE_TIMEOUT_MS = 15000
+
+
+def _query(url: str) -> str:
+    return parse_qs(urlsplit(url).query).get("q", [""])[0].lower()
 
 
 class EspoDriver:
@@ -71,6 +79,9 @@ class EspoDriver:
         ).last
 
     async def _value(self, name: str) -> str:
+        if name == "company":
+            links = self.page.locator(f"{COMPANY} .link-container > *")
+            return ", ".join(" ".join(t.split()) for t in await links.all_inner_texts())
         box = self._input(name)
         if name == "phone":  # the box hides the country code, the widget knows the full number
             full = await box.evaluate("el => (el.value && el.iti && el.iti.getNumber()) || ''")
@@ -109,6 +120,8 @@ class EspoDriver:
             raise CrmError("The contact form did not open.") from e
 
     async def set_field(self, name: str, value: str) -> str:
+        if name == "company":
+            return await self._set_company(value)
         box = self._input(name)
         try:
             await self._highlight(box)
@@ -122,6 +135,49 @@ class EspoDriver:
             return await self._value(name)
         except PlaywrightError as e:
             raise CrmError(f"The field {name} could not be filled.") from e
+
+    async def _set_company(self, value: str) -> str:
+        """Pick an existing company. A company is never created here."""
+        page, box = self.page, self.page.locator(f"{COMPANY} input.main-element").first
+        try:
+            await self._highlight(box)
+            links = page.locator(f'{COMPANY} [data-action="clearLink"]')
+            for _ in range(min(await links.count(), 5)):
+                await links.first.click()
+            if not value:
+                return await self._value("company")
+            await box.fill("")
+            async with page.expect_response(
+                lambda r: "/Account?" in r.url and _query(r.url) == value.lower()
+            ):
+                await box.press_sequentially(value, delay=TYPE_DELAY_MS)
+            await page.wait_for_timeout(200)  # the list is drawn after the answer
+            found = page.locator(SUGGESTION)
+            names = [" ".join(t.split()) for t in await found.all_inner_texts()]
+            same = [i for i, n in enumerate(names) if n.lower() == value.lower()]
+            if not same:
+                await box.fill("")
+                await box.press("Escape")
+                raise NoSuchCompany(names[:3])
+            await found.nth(same[0]).click()
+            return await self._value("company")
+        except PlaywrightError as e:
+            raise CrmError("The field company could not be filled.") from e
+
+    async def create_company(self, name: str) -> str:
+        page = self.page
+        try:
+            await page.locator(f'{COMPANY} [data-action="selectLink"]').click()
+            await page.locator(MODAL).locator('[data-name="create"]').click()
+            box = page.locator(MODAL).locator('input[data-name="name"]').last
+            await box.press_sequentially(name, delay=TYPE_DELAY_MS)
+            await page.locator(MODAL).last.locator('[data-name="save"]').click()
+            await box.wait_for(state="detached")
+            link = page.locator(f"{COMPANY} .link-container > *").first
+            await link.wait_for()
+            return await self._value("company")
+        except PlaywrightError as e:
+            raise CrmError("The company could not be created.") from e
 
     async def read_form(self) -> Values:
         try:

@@ -16,7 +16,7 @@ from typing import Any
 from phonenumbers import COUNTRY_CODE_TO_REGION_CODE
 
 from .contacts import BadValue, phone_in_groups, similar_domain
-from .crm.base import EXTRA_FIELDS, FIELDS, MAIN_FIELDS, CrmDriver, CrmError, Values
+from .crm.base import EXTRA_FIELDS, FIELDS, MAIN_FIELDS, CrmDriver, CrmError, NoSuchCompany, Values
 from .rules import (
     affirms,
     claims_saved,
@@ -144,6 +144,7 @@ class ToolBox:
         self._email_piece = ""  # the last incomplete email
         self._email_grows = False
         self._failures: dict[str, int] = {}
+        self._company_asked = ("", 0)
         self._since_refusal = ""
         self._noisy = False  # a yes was heard, but the microphone never went quiet
         # Has the user said something that is still on its way here? Set by a voice provider.
@@ -371,7 +372,20 @@ class ToolBox:
         same = bool(value) and same_value(field, value, self.values[field])
         self._changed()
         self.status = Status.EDITING
-        actual = await self.crm.set_field(field, value)
+        try:
+            actual = await self.crm.set_field(field, value)
+        except NoSuchCompany as e:
+            if not self._may_create(value):
+                self.values = {**self.values, field: ""}
+                self._company_asked = (value.lower(), self._utterances)
+                return _fail(
+                    "no_such_company",
+                    f"{value} is not in the CRM and was not filled in. Ask the user: create the "
+                    "company, or go on without it? After a clear yes call set_field with it again. "
+                    "If one of the similar names was meant, call set_field with that name.",
+                    similar=e.close,
+                )
+            actual = await self.crm.create_company(value)
         self.values = {**self.values, field: actual.strip()}
         if not same_value(field, value, actual):
             return _fail("mismatch", f"The form shows {actual!r} instead of {value!r}.")
@@ -389,6 +403,15 @@ class ToolBox:
                 "said that is all, do not ask about them: call request_confirmation now."
             )
         return result
+
+    def _may_create(self, company: str) -> bool:
+        """A company is created only after a yes to the question about this very name."""
+        name, asked = self._company_asked
+        return (
+            name == company.lower()
+            and self._utterances > asked
+            and is_confirmation(self._utterance, self._shown() + " " + company)
+        )
 
     async def _check(self, field: str, value: str) -> tuple[str, dict[str, Any] | None]:
         """The clean value, or a refusal that says what is wrong with it."""

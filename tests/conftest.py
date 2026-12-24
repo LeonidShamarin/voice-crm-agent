@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import pytest
 
-from voice_agent.crm.base import FIELDS, CrmError, SaveResult
+from voice_agent.crm.base import FIELDS, CrmError, NoSuchCompany, SaveResult
 from voice_agent.tools import ToolBox
 
 
@@ -13,6 +13,7 @@ class FakeCrm:
         self.records = {}
         self.save_result = None
         self.saves = 0
+        self.companies = ["Northwind"]
         self.read_fails = False
         self.stored_override = {}
         self.during_save = None
@@ -21,7 +22,13 @@ class FakeCrm:
     async def open_form(self):
         self.form = dict.fromkeys(FIELDS, "")
 
+    async def create_company(self, name):
+        self.companies.append(name)
+        return await self.set_field("company", name)
+
     async def set_field(self, name, value):
+        if name == "company" and value and value not in self.companies:
+            raise NoSuchCompany([])
         self.form[name] = value
         return value
 

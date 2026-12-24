@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
 MAIN_FIELDS = ("first_name", "last_name", "email", "phone")
-EXTRA_FIELDS = ("city", "country", "note")  # filled when mentioned, never asked for
+EXTRA_FIELDS = ("company", "city", "country", "note")  # filled when mentioned, never asked for
 FIELDS = MAIN_FIELDS + EXTRA_FIELDS
 Values = dict[str, str]
 
@@ -23,10 +23,22 @@ class CrmError(RuntimeError):
     """The CRM did not do what was asked. The message is safe to show to the user."""
 
 
+class NoSuchCompany(CrmError):
+    """The company is not in the CRM. `close` are the names that were found instead."""
+
+    def __init__(self, close: list[str]):
+        super().__init__("There is no such company in the CRM.")
+        self.close = close
+
+
 class CrmDriver(Protocol):
     async def open_form(self) -> None: ...
     async def set_field(self, name: str, value: str) -> str:
         """Fill a field and return what the form really contains afterwards."""
+        ...
+
+    async def create_company(self, name: str) -> str:
+        """Create a company from the open form and link it. Returns what the form shows."""
         ...
 
     async def read_form(self) -> Values: ...
