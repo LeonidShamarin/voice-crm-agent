@@ -54,7 +54,7 @@ A simulated user talks to the running agent by voice or text, and the CRM's API 
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
 | From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
 | Sound stops after an interruption | about 0.3 s (2 measurements) |
-| Unit tests | 325 |
+| Unit tests | 331 |
 | Driver and rules on a live EspoCRM | 13 of 13 checks |
 
 Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.
