@@ -17,58 +17,58 @@ function dice(seed) { return () => { seed = (seed * 16807) % 2147483647; return 
 const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); return b; };
 
 // ---------- the room ----------
-function buildRoom() {
+function buildRoom() { // calm colours: the assistant is the brightest thing on the picture
   const room = new T.Scene(), rnd = dice(77), flat = (c) => new T.MeshBasicMaterial({ color: c });
   const paint = (c, rough = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: rough });
-  room.background = new T.Color(0x2b2838);
-  room.add(box(700, 320, 4, paint(0x6d6683), 0, 20, -202), box(700, 4, 400, paint(0x3a3040, 0.35), 0, -112, -60));
-  const city = texture(1024, 768, (g, w, h) => {
-    const sky = g.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, "#141a3c"); sky.addColorStop(0.5, "#4a3f7d"); sky.addColorStop(0.72, "#c0698b"); sky.addColorStop(0.85, "#f2a978");
+  room.background = new T.Color(0x1d2230);
+  const city = texture(1536, 1024, (g, w, h) => { // dusk over a city, far lights are soft discs
+    const sky = g.createLinearGradient(0, 0, 0, h * 0.72);
+    sky.addColorStop(0, "#101c33"); sky.addColorStop(0.45, "#2d4468"); sky.addColorStop(0.75, "#8b7f93"); sky.addColorStop(1, "#e7a97c");
     g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    for (const [base, tone] of [[0.52, "#3a3560"], [0.62, "#26233f"], [0.74, "#15142a"]]) {
+    for (const [base, tone, low, lit] of [[0.6, "#4d5672", 0.16, 0.1], [0.68, "#323a55", 0.24, 0.2], [0.8, "#1a2036", 0.26, 0.26]]) {
       for (let x = -20; x < w;) {
-        const bw = 40 + rnd() * 70, top = h * (base - rnd() * 0.24 + 0.08);
+        const bw = 60 + rnd() * 90, top = h * (base - rnd() * low);
         g.fillStyle = tone; g.fillRect(x, top, bw, h);
-        for (let y = top + 10; y < h; y += 15) for (let i = x + 7; i < x + bw - 8; i += 12) if (rnd() < 0.34) { g.fillStyle = rnd() < 0.75 ? "#ffd591" : "#9fd0ff"; g.fillRect(i, y, 6, 8); }
-        x += bw + rnd() * 12;
+        for (let y = top + 14; y < h; y += 20) for (let i = x + 9; i < x + bw - 10; i += 16) if (rnd() < lit) { g.fillStyle = rnd() < 0.8 ? "rgba(255,206,140,.75)" : "rgba(170,205,255,.7)"; g.fillRect(i, y, 8, 10); }
+        x += bw + rnd() * 16;
       }
     }
-  });
-  room.add(new T.Mesh(new T.PlaneGeometry(190, 170), new T.MeshBasicMaterial({ map: city })).translateX(-108).translateY(8).translateZ(-199));
-  const frame = paint(0x201d2b, 0.4);
-  for (const x of [-204, -140, -76, -12]) room.add(box(4, 176, 5, frame, x, 8, -197));
-  for (const y of [-78, 94]) room.add(box(196, 4, 5, frame, -108, y, -197));
-  const led = flat(0xc99bff), wood = paint(0x4c4159, 0.5), colours = [0x7a5bc7, 0xd8d3e6, 0x3f6fb5, 0xb0567e, 0xe3b26c, 0x4d8f7a, 0x2f2b40];
-  for (const y of [-34, 6, 46]) {
-    room.add(box(130, 3, 26, wood, 92, y, -186), box(128, 1, 1, led, 92, y - 2.2, -174));
-    const glow = new T.PointLight(0xb884ff, 1500, 90); glow.position.set(92, y - 8, -168); room.add(glow);
-    for (let x = 32; x < 152;) {
-      if (rnd() < 0.72) { const bw = 2.5 + rnd() * 3, bh = 15 + rnd() * 9; room.add(box(bw, bh, 15, paint(colours[Math.floor(rnd() * 7)]), x, y + 1.5 + bh / 2, -184)); x += bw + 0.5; }
-      else { const v = new T.Mesh(new T.LatheGeometry([[0, 0], [4, 0], [6, 6], [3, 13], [3.6, 16]].map((p) => new T.Vector2(...p)), 24), paint(0xe9e4f2, 0.3)); v.position.set(x + 7, y + 1.5, -183); room.add(v); x += 17; }
-    }
-  }
-  const cards = texture(640, 400, (g, w, h) => { // a wall display with contact cards
-    g.fillStyle = "#101626"; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 6; i++) {
-      const x = 24 + (i % 3) * 202, y = 30 + Math.floor(i / 3) * 180;
-      g.fillStyle = "#1f2b49"; g.beginPath(); g.roundRect(x, y, 186, 160, 14); g.fill();
-      g.fillStyle = ["#7c5cff", "#35d07f", "#5b8cff"][i % 3]; g.beginPath(); g.arc(x + 42, y + 46, 24, 0, 7); g.fill();
-      g.fillStyle = "#8fa3cf"; g.fillRect(x + 78, y + 32, 90, 10); g.fillRect(x + 78, y + 52, 60, 8); g.fillRect(x + 20, y + 98, 146, 8); g.fillRect(x + 20, y + 120, 110, 8);
+    for (let i = 0; i < 150; i++) {
+      const x = rnd() * w, y = h * (0.62 + rnd() * 0.36), r = 7 + rnd() * 22, c = ["255,190,110", "255,150,90", "150,200,255", "255,225,180"][Math.floor(rnd() * 4)];
+      g.fillStyle = `rgba(${c},${0.12 + rnd() * 0.3})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
     }
   });
-  room.add(box(92, 58, 3, frame, 92, 92, -196), new T.Mesh(new T.PlaneGeometry(88, 54), new T.MeshBasicMaterial({ map: cards })).translateX(92).translateY(92).translateZ(-193));
-  const leaf = paint(0x4f8f6c, 0.6), pot = new T.Mesh(new T.CylinderGeometry(13, 10, 24, 32), paint(0xe6e0ee, 0.4));
-  pot.position.set(-70, -92, -150); room.add(pot);
-  for (let i = 0; i < 26; i++) {
-    const l = new T.Mesh(new T.SphereGeometry(1, 12, 8), leaf), a = i * 2.4, up = 0.35 + rnd() * 0.9;
-    l.scale.set(5, 26 + rnd() * 16, 1.2); l.position.set(-70 + Math.cos(a) * 14, -58 + up * 22, -150 + Math.sin(a) * 10);
-    l.rotation.set(Math.sin(a) * 0.5, a, -Math.cos(a) * 0.7); room.add(l);
+  const frame = paint(0x161a24, 0.45), oak = paint(0x7a5a42, 0.55), wall = paint(0x3c4356);
+  room.add(new T.Mesh(new T.PlaneGeometry(250, 190), new T.MeshBasicMaterial({ map: city })).translateX(-105).translateY(6).translateZ(-215));
+  for (const x of [-226, -150, -74, 8]) room.add(box(3, 196, 5, frame, x, 6, -205));
+  for (const y of [-80, 102]) room.add(box(240, 4, 6, frame, -108, y, -205));
+  room.add(box(300, 60, 8, wall, -108, -112, -206), box(300, 50, 8, wall, -108, 128, -206), box(260, 320, 4, wall, 138, 10, -208));
+  for (let x = 14; x < 30; x += 4.2) room.add(box(2.2, 260, 4, oak, x, 10, -202)); // oak slats and a strip of warm light
+  room.add(box(1.2, 230, 1, flat(0xffd9a6), 33.5, 10, -203));
+  const strip = new T.PointLight(0xffb877, 6500, 190); strip.position.set(36, 24, -180); room.add(strip);
+  const tones = [0xc9bfb2, 0x8d94a5, 0x43506e, 0xa9785a, 0x5f7a78, 0xe5ded4, 0x2b3145];
+  for (const y of [-40, 8, 56]) {
+    room.add(box(118, 2.4, 24, oak, 100, y, -188));
+    const warm = new T.PointLight(0xffc48a, 1300, 80); warm.position.set(96, y + 34, -172); room.add(warm);
+    for (let x = 48; x < 156;) {
+      const kind = rnd();
+      if (kind < 0.8) { const n = 3 + Math.floor(rnd() * 4), c = Math.floor(rnd() * 7); for (let i = 0; i < n; i++) { const bw = 2.4 + rnd() * 2.2, bh = 17 + rnd() * 8; room.add(box(bw, bh, 15, paint(tones[(c + (i % 3)) % 7]), x, y + 1.2 + bh / 2, -186)); x += bw + 0.35; } x += 7; }
+      else { const ball = new T.Mesh(new T.SphereGeometry(6, 28, 20), paint(0xd9d0c4, 0.5)); ball.position.set(x + 7, y + 7, -184); room.add(ball); x += 20; }
+    }
   }
-  const shade = new T.Mesh(new T.CylinderGeometry(9, 15, 20, 32, 1, true), new T.MeshBasicMaterial({ color: 0xffdca6, side: T.DoubleSide }));
-  shade.position.set(26, -22, -170); room.add(shade, box(1.6, 80, 1.6, frame, 26, -70, -170));
-  const lamp = new T.PointLight(0xffb870, 9000, 260); lamp.position.set(26, -22, -160); room.add(lamp);
-  const cool = new T.PointLight(0x8ea6ff, 16000, 420); cool.position.set(-120, 40, -110); room.add(cool, new T.HemisphereLight(0xb7a9e0, 0x5a4a68, 2.2));
+  const pot = new T.Mesh(new T.CylinderGeometry(12, 9, 24, 32), paint(0xcfc6ba, 0.6)); pot.position.set(-88, -92, -150); room.add(pot);
+  const greens = [0x3f6b55, 0x4d7d62, 0x335a49].map((c) => { const m = paint(c, 0.65); m.side = T.DoubleSide; return m; });
+  for (let i = 0; i < 22; i++) { // long leaves that bend under their weight
+    const a = i * 2.4, reach = 20 + rnd() * 26, rise = 46 + rnd() * 46, pos = [], index = [], n = 14, broad = 4.5 + rnd() * 3;
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, out = reach * t * t + 5 * t, y = rise * (t - 0.42 * t * t * t), half = broad * Math.sin(Math.PI * Math.min(1, 0.06 + t * 0.94)) ** 0.8;
+      for (const s of [-1, 1]) pos.push(Math.cos(a) * out - Math.sin(a) * half * s, y, Math.sin(a) * out + Math.cos(a) * half * s);
+      if (k < n) index.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2);
+    }
+    const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
+    const l = new T.Mesh(g, greens[i % 3]); l.position.set(-88, -80, -150); room.add(l);
+  }
+  const cool = new T.PointLight(0x9db8ff, 15000, 420); cool.position.set(-120, 40, -110); room.add(cool, new T.HemisphereLight(0xc6d2f0, 0x4a4650, 1.5));
   return room;
 }
 function buildReflections() { // soft boxes that the glossy shell reflects
