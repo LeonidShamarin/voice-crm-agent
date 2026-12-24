@@ -257,7 +257,7 @@ def create_app(
                     crm, emit, country_code=usual_code(language, s.default_country_code)
                 )
                 talk = Conversation(toolbox, emit, outbox.audio, language)
-                await emit("ready", crm_url=s.crm_link)
+                await emit("ready", crm_url=s.crm_link, crm_login=not s.crm_username)
                 await toolbox.emit_state()
                 await converse(ws, talk, watch, sender)
         finally:
