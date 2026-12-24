@@ -209,7 +209,7 @@ def clean_email(value: str) -> str:
     for wrong, text, problem in checks:
         if wrong:
             raise BadValue("address", text, problem)
-    if re.search(r"ravl[iy]k|sobach?k?a", domain):
+    if re.search(r"ravl[iy]k|soba(?:ka|chka)", domain):
         error = BadValue(
             "address",
             "The words равлик and собака mean the @ sign, they are not a part of the address. "
