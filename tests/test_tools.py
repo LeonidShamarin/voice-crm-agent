@@ -661,3 +661,17 @@ async def test_email_in_pieces_is_not_a_failure(box):
     for piece in ("laura.harrison", "laura.harrison@example"):
         r = await box.call("set_field", {"field": "email", "value": piece})
         assert not r["ok"] and "offer_typing" not in r
+
+
+async def test_extra_fields_are_saved_and_never_asked_for(box, crm):
+    result = await box.call("set_field", {"field": "last_name", "value": "Koval"})
+    assert result["still_empty"] == ["first_name", "email", "phone"]
+    note = "asked to call back on Tuesday"
+    for field, value in (("city", "Lviv"), ("country", "Ukraine"), ("note", note)):
+        assert (await box.call("set_field", {"field": field, "value": value}))["ok"]
+    shown = (await box.call("request_confirmation"))["read_back"]
+    assert shown == {"last_name": "Koval", "city": "Lviv", "country": "Ukraine", "note": note}
+    box.agent_spoke("Koval, Lviv. Save?")
+    box.user_said("yes")
+    crm.stored_override = {"note": ""}  # the CRM has lost the note
+    assert (await box.call("save_contact"))["fields"] == ["note"]

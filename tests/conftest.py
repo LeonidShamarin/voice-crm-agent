@@ -47,7 +47,7 @@ class FakeCrm:
             raise CrmError("cannot open")
         r = self.records[record_id]
         name = f"{r['first_name']} {r['last_name']}".strip()
-        return {"name": name, "email": r["email"], "phone": r["phone"], **self.stored_override}
+        return {**r, "name": name, **self.stored_override}
 
     async def discard(self):
         self.form = None

@@ -4,7 +4,9 @@
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-FIELDS = ("first_name", "last_name", "email", "phone")
+MAIN_FIELDS = ("first_name", "last_name", "email", "phone")
+EXTRA_FIELDS = ("city", "country", "note")  # filled when mentioned, never asked for
+FIELDS = MAIN_FIELDS + EXTRA_FIELDS
 Values = dict[str, str]
 
 SaveStatus = Literal["saved", "duplicate", "invalid", "unknown"]

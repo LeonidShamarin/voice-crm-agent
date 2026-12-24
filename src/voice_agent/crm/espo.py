@@ -6,13 +6,16 @@ import re
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
-from .base import CrmError, SaveResult, Values
+from .base import EXTRA_FIELDS, CrmError, SaveResult, Values
 
 ESPO_FIELD = {
     "first_name": "firstName",
     "last_name": "lastName",
     "email": "emailAddress",
     "phone": "phoneNumber",
+    "city": "addressCity",
+    "country": "addressCountry",
+    "note": "description",
 }
 CREATE = '#main a[data-action="create"]'
 SAVE = '#main button[data-name="save"][data-action="save"]'
@@ -61,6 +64,8 @@ class EspoDriver:
         if name == "phone":
             return self.page.locator("#main input.phone-number").first
         espo = ESPO_FIELD[name]
+        if name == "note":
+            return self.page.locator(f'#main textarea[data-name="{espo}"]').first
         return self.page.locator(
             f'input[data-name="{espo}"], .field[data-name="{espo}"] input:not([type="hidden"])'
         ).last
@@ -171,17 +176,23 @@ class EspoDriver:
             await page.locator('.field[data-name="emailAddress"]').first.wait_for()
             name_cell = page.locator('.field[data-name="name"]').first
             name = " ".join((await name_cell.inner_text()).split())
-            email = page.locator('.field[data-name="emailAddress"] [data-email-address]').first
-            phone = page.locator('.field[data-name="phoneNumber"] [data-phone-number]').first
-            return {
-                "name": name,
-                "email": await email.get_attribute("data-email-address")
-                if await email.count()
-                else "",
-                "phone": await phone.get_attribute("data-phone-number")
-                if await phone.count()
-                else "",
-            }
+            stored = {"name": name}
+            for field, attribute in (
+                ("email", "data-email-address"),
+                ("phone", "data-phone-number"),
+            ):
+                cell = page.locator(f'.field[data-name="{ESPO_FIELD[field]}"] [{attribute}]').first
+                stored[field] = await cell.get_attribute(attribute) if await cell.count() else ""
+            # City and country are joined in the view, but separate in the edit form.
+            await page.goto(f"{self._url}#Contact/edit/{record_id}")
+            await self._input("note").wait_for()
+            for field in EXTRA_FIELDS:
+                stored[field] = (await self._value(field)).strip()
+            await page.locator(CANCEL).first.click()
+            await page.locator(
+                '.field[data-name="emailAddress"] [data-email-address], #main a[data-action="edit"]'
+            ).first.wait_for()
+            return stored
         except PlaywrightError as e:
             raise CrmError("The saved record could not be opened for checking.") from e
 

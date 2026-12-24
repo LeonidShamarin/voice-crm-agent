@@ -205,15 +205,16 @@ def clean_value(field: str, value: str, country_code: str = "") -> str:
     value = re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()
     if not value:
         return ""
-    if len(value) > 100:
-        raise ValueError("The value is too long, 100 characters at most.")
+    limit = 500 if field == "note" else 100
+    if len(value) > limit:
+        raise ValueError(f"The value is too long, {limit} characters at most.")
     if field == "email":
         value = clean_email(value)
     elif field == "phone":
         value = clean_phone(value, country_code)
     else:
         value = re.sub(r"\s+", " ", value)
-        if len(value) > 2 and value.isalpha() and value.isupper():
+        if field != "note" and len(value) > 2 and value.isalpha() and value.isupper():
             value = value.capitalize()  # a name spelled aloud arrives as "FISHER"
     return value
 

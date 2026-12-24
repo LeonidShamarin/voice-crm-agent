@@ -16,7 +16,7 @@ from typing import Any
 from phonenumbers import COUNTRY_CODE_TO_REGION_CODE
 
 from .contacts import BadValue, phone_in_groups, similar_domain
-from .crm.base import FIELDS, CrmDriver, CrmError, Values
+from .crm.base import EXTRA_FIELDS, FIELDS, MAIN_FIELDS, CrmDriver, CrmError, Values
 from .rules import (
     affirms,
     claims_saved,
@@ -48,7 +48,8 @@ TOOL_SPECS: list[dict[str, Any]] = [
         "name": "set_field",
         "description": (
             "Type one value into the form, or replace it. An empty value clears the field. "
-            "Returns what the form really contains now."
+            "Returns what the form really contains now. note is free text about the contact, for "
+            "example: asked to call back on Tuesday. A note replaces the old one."
         ),
         "parameters": {
             "type": "object",
@@ -381,7 +382,7 @@ class ToolBox:
                 "it was wrong, say that you hear the same again, and offer to spell it letter by "
                 "letter or to type it in the text box."
             )
-        if empty := [f for f in FIELDS if not self.values[f]]:
+        if empty := [f for f in MAIN_FIELDS if not self.values[f]]:
             result["still_empty"] = empty
             result["next"] = (
                 "Set the ones the user has already given. If the user has declined the rest or "
@@ -694,7 +695,9 @@ class ToolBox:
             return _fail("not_verified", f"The CRM accepted the contact, but: {e}")
         want = self._snapshot
         full_name = " ".join(x for x in (want["first_name"], want["last_name"]) if x)
-        wrong = [f for f in ("email", "phone") if not same_value(f, want[f], stored[f])]
+        wrong = [
+            f for f in ("email", "phone", *EXTRA_FIELDS) if not same_value(f, want[f], stored[f])
+        ]
         if not same_value("name", full_name, stored["name"]):
             wrong.insert(0, "name")
         if wrong:
