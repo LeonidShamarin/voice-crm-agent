@@ -192,6 +192,10 @@ async def main() -> int:
             await page.wait_for_timeout(4500)  # interrupt the read-back in the middle
             await say(3)
             await confirming.wait_for(timeout=30000)
+            question = page.locator("#chat .agent:last-child", has_text=re.compile(r"save.*\?", re.I))
+            await question.wait_for(timeout=30000)
+            while sound.now() < min(sound.next, 200 * RATE) + int(0.7 * RATE):  # say yes after it
+                await asyncio.sleep(0.05)
             await say(4)
             await page.locator('#state[data-status="saved"]').wait_for(timeout=30000)
             await page.wait_for_timeout(2500)
@@ -201,6 +205,9 @@ async def main() -> int:
             start = max(0.0, opened - sound.zero - 2)
             frames = film.write_list(sound.zero + start, sound.zero + seconds)
             print("frames:", len(film.times))
+        except Exception:
+            print(await page.locator("#chat").inner_text())
+            raise
         finally:
             await browser.close()
     sound.save(WORK / "demo.wav", seconds)

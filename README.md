@@ -6,6 +6,8 @@ A voice agent that creates a contact in EspoCRM while you talk to it and watch t
 
 ![Demo: the agent fills the form, accepts a correction and saves](docs/demo.gif)
 
+The same talk [as a video with sound](docs/demo.mp4) (71 s; both voices are synthetic, the picture above is 2.5 times faster).
+
 You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. Company, city, country and a note are optional: they are filled when you mention them, and a new company is created only after your "yes". English and Ukrainian. The assistant on the page is a 3D android whose lips follow the voice; without a graphics card the page shows a simple drawing instead.
 
 **Live demo:** https://voice-crm-agent-271417283995.us-central1.run.app (English and Ukrainian, public EspoCRM demo, access code on request)
@@ -45,15 +47,16 @@ FastAPI: session, limits, access code
 
 ## Results
 
-A simulated user talks to the running agent by voice or text, and the CRM's API is the judge: every field must match, and nothing extra may be stored. 24 December 2026, Gemini Live, local EspoCRM:
+A simulated user talks to the running agent by voice or text, and the CRM's API is the judge: every field must match, and nothing extra may be stored. 24-25 December 2026, Gemini Live, local EspoCRM:
 
 | | |
 |---|---|
-| Final version, 15 scenarios, 2 rounds | 30 of 30 passed |
+| First full check, 15 scenarios, 2 rounds | 30 of 30 passed |
 | After adding the number and address checks, 18 scenarios | 21 of 22 runs passed |
+| Final version with optional fields, 13 scenarios | 14 of 17 runs passed. Two correct talks were marked wrong by a too narrow check (fixed, then passed). One ran out of time: an email in a strong accent was misheard twice. Nothing wrong was saved |
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
-| From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
-| Sound stops after an interruption | about 0.3 s (2 measurements) |
+| From the end of a phrase to the first sound | median 2.4 s, 90% within 3.1 s (final version, 48 answers) |
+| Sound stops after an interruption | about 0.3 s (3 measurements) |
 | Unit tests | 331 |
 | Driver and rules on a live EspoCRM | 13 of 13 checks |
 
