@@ -356,6 +356,7 @@ function finish(reason) {
   }
   showIntro();
   stopMic(); stopSound(); live(false);
+  $("chat").scrollTop = $("chat").scrollHeight;
   $("notice").classList.toggle("bad", reason !== "stopped");
   if (reason === "bad_code") $("code").select(); else $("start").focus();
   clearInterval(meter); setMode("off"); inLevel = outLevel = null;
