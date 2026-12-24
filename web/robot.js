@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
-// The 3D assistant: a white android in an evening office. The face is our own mix, built from the
+// The 3D assistant: a white android in a support centre. The face is our own mix, built from the
 // ICT-FaceKit parts (MIT licence, see web/vendor/LICENSES.txt); body, eyes and room are made here.
 import * as T from "./vendor/three.module.min.js";
 
@@ -17,58 +17,45 @@ function dice(seed) { return () => { seed = (seed * 16807) % 2147483647; return 
 const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); return b; };
 
 // ---------- the room ----------
-function buildRoom() { // calm colours: the assistant is the brightest thing on the picture
-  const room = new T.Scene(), rnd = dice(77), flat = (c) => new T.MeshBasicMaterial({ color: c });
-  const paint = (c, rough = 0.8) => new T.MeshStandardMaterial({ color: c, roughness: rough });
-  room.background = new T.Color(0x1d2230);
-  const city = texture(1536, 1024, (g, w, h) => { // dusk over a city, far lights are soft discs
-    const sky = g.createLinearGradient(0, 0, 0, h * 0.72);
-    sky.addColorStop(0, "#101c33"); sky.addColorStop(0.45, "#2d4468"); sky.addColorStop(0.75, "#8b7f93"); sky.addColorStop(1, "#e7a97c");
-    g.fillStyle = sky; g.fillRect(0, 0, w, h);
-    for (const [base, tone, low, lit] of [[0.6, "#4d5672", 0.16, 0.1], [0.68, "#323a55", 0.24, 0.2], [0.8, "#1a2036", 0.26, 0.26]]) {
-      for (let x = -20; x < w;) {
-        const bw = 60 + rnd() * 90, top = h * (base - rnd() * low);
-        g.fillStyle = tone; g.fillRect(x, top, bw, h);
-        for (let y = top + 14; y < h; y += 20) for (let i = x + 9; i < x + bw - 10; i += 16) if (rnd() < lit) { g.fillStyle = rnd() < 0.8 ? "rgba(255,206,140,.75)" : "rgba(170,205,255,.7)"; g.fillRect(i, y, 8, 10); }
-        x += bw + rnd() * 16;
-      }
-    }
-    for (let i = 0; i < 150; i++) {
-      const x = rnd() * w, y = h * (0.62 + rnd() * 0.36), r = 7 + rnd() * 22, c = ["255,190,110", "255,150,90", "150,200,255", "255,225,180"][Math.floor(rnd() * 4)];
-      g.fillStyle = `rgba(${c},${0.12 + rnd() * 0.3})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    }
+function buildRoom() { // a support centre: an arc of screens with contacts, their links and the voice
+  const room = new T.Scene(), rnd = dice(41), W = 900, H = 1200, blue = "#6fb7ff", mint = "#5fe3c0", violet = "#a894ff", warm = "#ffc27a";
+  room.background = texture(16, 512, (g, w, h) => { const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, "#0d1a33"); s.addColorStop(0.55, "#24426f"); s.addColorStop(0.7, "#3a6296"); s.addColorStop(1, "#0e1a30"); g.fillStyle = s; g.fillRect(0, 0, w, h); });
+  const pill = (g, x, y, w, h, c, r = h / 2) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
+  const face = (g, x, y, r, c) => { // a simple portrait sign
+    g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = c; g.globalAlpha = 0.28; g.fill(); g.globalAlpha = 1; g.lineWidth = r * 0.07; g.strokeStyle = c; g.stroke(); g.clip();
+    g.fillStyle = c; g.beginPath(); g.arc(x, y - r * 0.18, r * 0.34, 0, 7); g.fill(); g.beginPath(); g.ellipse(x, y + r * 0.82, r * 0.62, r * 0.55, 0, 0, 7); g.fill(); g.restore();
+  };
+  const tick = (g, x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = "#0b1730"; g.lineWidth = r * 0.24; g.lineCap = g.lineJoin = "round"; g.beginPath(); g.moveTo(x - r * 0.42, y + r * 0.04); g.lineTo(x - r * 0.1, y + r * 0.36); g.lineTo(x + r * 0.46, y - r * 0.32); g.stroke(); };
+  const grey = (a) => `rgba(190,214,255,${a})`;
+  const card = (g, y, c, done) => { pill(g, 70, y, W - 140, 190, "rgba(120,165,235,.13)", 30); g.strokeStyle = grey(0.2); g.lineWidth = 3; g.stroke(); face(g, 172, y + 95, 56, c); pill(g, 262, y + 48, 300, 26, grey(0.8)); pill(g, 262, y + 92, 390, 16, grey(0.36)); pill(g, 262, y + 124, 240, 16, grey(0.24)); if (done) tick(g, W - 142, y + 95, 32, mint); else { g.strokeStyle = grey(0.4); g.lineWidth = 6; g.beginPath(); g.arc(W - 142, y + 95, 28, 0, 7); g.stroke(); } };
+  const screens = [
+    (g) => { // who knows whom
+      const nodes = Array.from({ length: 13 }, (_, i) => [130 + (i % 3) * 310 + rnd() * 60, 150 + Math.floor(i / 3) * 225 + rnd() * 70]);
+      g.strokeStyle = "rgba(125,175,255,.4)"; g.lineWidth = 4; nodes.forEach((a, i) => nodes.forEach((b, j) => { if (j > i && Math.hypot(a[0] - b[0], a[1] - b[1]) < 390) { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); } }));
+      nodes.forEach(([x, y], i) => { g.fillStyle = "#11233f"; const r = i % 4 ? 46 : 74; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); face(g, x, y, r, [blue, violet, mint, warm][i % 4]); });
+    },
+    (g) => { pill(g, 70, 80, 330, 34, grey(0.75)); pill(g, W - 230, 78, 160, 40, "rgba(95,227,192,.3)"); [blue, violet, warm, mint].forEach((c, i) => card(g, 176 + i * 232, c, i !== 2)); },
+    (g) => { // calm dots behind the head
+      for (let y = 60; y < H - 40; y += 46) for (let x = 50; x < W - 30; x += 46) { const d = Math.hypot((x - W / 2) / 420, (y - 520) / 480); g.fillStyle = `rgba(140,190,255,${0.05 + 0.24 * Math.max(0, Math.sin(d * 9) * (1.25 - d))})`; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+    },
+    (g) => { // the voice and what was said
+      for (let i = 0; i < 44; i++) { const t = i / 43, k = Math.sin(t * Math.PI) * (0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))), bh = 24 + 270 * k; pill(g, 74 + i * 17.4, 270 - bh / 2, 9, bh, i < 27 ? mint : "rgba(111,183,255,.5)"); }
+      [[70, 500, 470, blue], [W - 70 - 540, 660, 540, mint], [70, 820, 600, blue], [W - 70 - 330, 980, 330, mint]].forEach(([x, y, w, c]) => { pill(g, x, y, w, 118, c === mint ? "rgba(95,227,192,.2)" : "rgba(111,183,255,.2)", 34); pill(g, x + 40, y + 34, w - 120, 18, grey(0.7)); pill(g, x + 40, y + 68, (w - 80) * 0.55, 16, grey(0.36)); });
+    },
+    (g) => { // results of the day
+      g.lineWidth = 40; g.lineCap = "round"; [[230, blue, 0.78], [165, violet, 0.6], [100, mint, 0.86]].forEach(([r, c, k]) => { g.strokeStyle = grey(0.12); g.beginPath(); g.arc(W / 2, 360, r, 0, 7); g.stroke(); g.strokeStyle = c; g.beginPath(); g.arc(W / 2, 360, r, -Math.PI / 2, -Math.PI / 2 + k * 2 * Math.PI); g.stroke(); });
+      for (let i = 0; i < 9; i++) { const bh = 90 + 230 * Math.abs(Math.sin(i * 1.3 + 0.6)); pill(g, 96 + i * 81, 1090 - bh, 50, bh, i === 6 ? warm : "rgba(111,183,255,.6)", 14); }
+    },
+  ];
+  const R = 250, wide = 84, high = wide * (H / W), step = 0.352, rim = new T.MeshBasicMaterial({ color: 0x0a1222 });
+  screens.forEach((draw, i) => {
+    const map = texture(W, H, (g) => { const s = g.createLinearGradient(0, 0, W * 0.4, H); s.addColorStop(0, "#2c5796"); s.addColorStop(1, "#1a3768"); g.fillStyle = s; g.fillRect(0, 0, W, H); draw(g); g.strokeStyle = "rgba(130,190,255,.75)"; g.lineWidth = 7; g.strokeRect(4, 4, W - 8, H - 8); });
+    const a = (i - 2) * step, stand = new T.Group(); stand.position.set(Math.sin(a) * R, 10, 60 - Math.cos(a) * R); stand.rotation.y = -a;
+    stand.add(box(wide + 4, high + 4, 3, rim, 0, 0, -2), new T.Mesh(new T.PlaneGeometry(wide, high), new T.MeshBasicMaterial({ map })));
+    const mirror = new T.Mesh(new T.PlaneGeometry(wide, high), new T.MeshBasicMaterial({ map, transparent: true, opacity: 0.24, side: T.DoubleSide })); mirror.scale.y = -1; mirror.position.y = -high - 14; stand.add(mirror); // the polished floor
+    room.add(stand);
   });
-  const frame = paint(0x161a24, 0.45), oak = paint(0x7a5a42, 0.55), wall = paint(0x3c4356);
-  room.add(new T.Mesh(new T.PlaneGeometry(250, 190), new T.MeshBasicMaterial({ map: city })).translateX(-105).translateY(6).translateZ(-215));
-  for (const x of [-226, -150, -74, 8]) room.add(box(3, 196, 5, frame, x, 6, -205));
-  for (const y of [-80, 102]) room.add(box(240, 4, 6, frame, -108, y, -205));
-  room.add(box(300, 60, 8, wall, -108, -112, -206), box(300, 50, 8, wall, -108, 128, -206), box(260, 320, 4, wall, 138, 10, -208));
-  for (let x = 14; x < 30; x += 4.2) room.add(box(2.2, 260, 4, oak, x, 10, -202)); // oak slats and a strip of warm light
-  room.add(box(1.2, 230, 1, flat(0xffd9a6), 33.5, 10, -203));
-  const strip = new T.PointLight(0xffb877, 6500, 190); strip.position.set(36, 24, -180); room.add(strip);
-  const tones = [0xc9bfb2, 0x8d94a5, 0x43506e, 0xa9785a, 0x5f7a78, 0xe5ded4, 0x2b3145];
-  for (const y of [-40, 8, 56]) {
-    room.add(box(118, 2.4, 24, oak, 100, y, -188));
-    const warm = new T.PointLight(0xffc48a, 1300, 80); warm.position.set(96, y + 34, -172); room.add(warm);
-    for (let x = 48; x < 156;) {
-      const kind = rnd();
-      if (kind < 0.8) { const n = 3 + Math.floor(rnd() * 4), c = Math.floor(rnd() * 7); for (let i = 0; i < n; i++) { const bw = 2.4 + rnd() * 2.2, bh = 17 + rnd() * 8; room.add(box(bw, bh, 15, paint(tones[(c + (i % 3)) % 7]), x, y + 1.2 + bh / 2, -186)); x += bw + 0.35; } x += 7; }
-      else { const ball = new T.Mesh(new T.SphereGeometry(6, 28, 20), paint(0xd9d0c4, 0.5)); ball.position.set(x + 7, y + 7, -184); room.add(ball); x += 20; }
-    }
-  }
-  const pot = new T.Mesh(new T.CylinderGeometry(12, 9, 24, 32), paint(0xcfc6ba, 0.6)); pot.position.set(-88, -92, -150); room.add(pot);
-  const greens = [0x3f6b55, 0x4d7d62, 0x335a49].map((c) => { const m = paint(c, 0.65); m.side = T.DoubleSide; return m; });
-  for (let i = 0; i < 22; i++) { // long leaves that bend under their weight
-    const a = i * 2.4, reach = 20 + rnd() * 26, rise = 46 + rnd() * 46, pos = [], index = [], n = 14, broad = 4.5 + rnd() * 3;
-    for (let k = 0; k <= n; k++) {
-      const t = k / n, out = reach * t * t + 5 * t, y = rise * (t - 0.42 * t * t * t), half = broad * Math.sin(Math.PI * Math.min(1, 0.06 + t * 0.94)) ** 0.8;
-      for (const s of [-1, 1]) pos.push(Math.cos(a) * out - Math.sin(a) * half * s, y, Math.sin(a) * out + Math.cos(a) * half * s);
-      if (k < n) index.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2);
-    }
-    const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
-    const l = new T.Mesh(g, greens[i % 3]); l.position.set(-88, -80, -150); room.add(l);
-  }
-  const cool = new T.PointLight(0x9db8ff, 15000, 420); cool.position.set(-120, 40, -110); room.add(cool, new T.HemisphereLight(0xc6d2f0, 0x4a4650, 1.5));
+  for (const [r, y, tube, c] of [[120, 84, 1.6, 0xf3f8ff], [170, 92, 0.9, 0x9cc8ff]]) { const l = new T.Mesh(new T.TorusGeometry(r, tube, 10, 160).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: c })); l.position.set(0, y, 20); room.add(l); } // light rings on the ceiling
   return room;
 }
 function buildReflections() { // soft boxes that the glossy shell reflects
@@ -76,7 +63,7 @@ function buildReflections() { // soft boxes that the glossy shell reflects
     const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
   };
   s.background = new T.Color(0x4b4660);
-  lamp(0xffffff, 7, 5, 8, -8, 4, 6); lamp(0xffffff, 5, 9, 3, 0, 10, 3); lamp(0xb98cff, 5, 3, 9, 10, 0, -2); lamp(0xffc68a, 2.2, 3, 5, 9, 1, 7); lamp(0x86a0ff, 3, 3, 9, -10, 0, -4);
+  lamp(0xffffff, 7, 5, 8, -8, 4, 6); lamp(0xffffff, 5, 9, 3, 0, 10, 3); lamp(0x8fb8ff, 5, 3, 9, 10, 0, -2); lamp(0xffc68a, 2.2, 3, 5, 9, 1, 7); lamp(0x86a0ff, 3, 3, 9, -10, 0, -4);
   lamp(0x17141f, 1, 30, 30, 0, -10, 0);
   return s;
 }
@@ -230,7 +217,7 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
   const key = new T.DirectionalLight(0xfff6f0, 1.7); key.position.set(-50, 60, 95); key.target.position.set(0, -14, 0);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.12;
   Object.assign(key.shadow.camera, { left: -34, right: 34, top: 34, bottom: -50, near: 20, far: 220 });
-  const rim = new T.DirectionalLight(0xc09aff, 1.5); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0x7d9bff, 2); rim2.position.set(-70, 20, -60);
+  const rim = new T.DirectionalLight(0x9cc4ff, 1.5); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0x7d9bff, 2); rim2.position.set(-70, 20, -60);
   scene.add(key, key.target, rim, rim2, new T.HemisphereLight(0xfff0e6, 0x6a5058, 0.55));
 
   const light = new T.MeshBasicMaterial({ color: TONES.off, toneMapped: false }), white = shell(0xeeebf3), black = shell(0x14121a, { roughness: 0.42 }), metal = new T.MeshStandardMaterial({ color: 0x8d88a0, metalness: 1, roughness: 0.28 });
@@ -293,7 +280,7 @@ if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.16, 0.045, 0.06); // the inner si
   for (const s of [-1, 1]) body.add(limb(V(s * 3.9, -7, 2.2), V(s * 3.1, -18.5, 3.6), [[0, 0.42], [0.5, 0.42], [0.52, 0.7], [1, 0.7]], metal));
   body.scale.set(0.86, 0.9, 0.92); scene.add(head, body);
 
-  // The room does not move, so it is drawn once and blurred like the background of a portrait.
+  // The room does not move, so it is drawn once, sharp, in the resolution of the screen.
   let width = 0, height = 0; const room = buildRoom(), back = document.createElement("canvas");
   function resize() {
     const w = place.clientWidth, h = place.clientHeight; if (!w || !h || (w === width && h === height)) return;
@@ -301,10 +288,11 @@ if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.16, 0.045, 0.06); // the inner si
     const low = h < 200, need = low ? 36 : Math.max(h < 420 ? tall * 0.82 : tall, 58 / (w / h)); // the figure to the waist, shoulders always inside
     if (low) camera.setViewOffset(w, h, -w * 0.2, 0, w, h); else camera.clearViewOffset(); // the face beside the caption
     camera.aspect = w / h; camera.position.set(0, 3, need / 2 / Math.tan((camera.fov * Math.PI) / 360)); camera.lookAt(0, 20 - need / 2, 0); camera.updateProjectionMatrix();
-    const far = camera.clone(); far.clearViewOffset(); far.fov = Math.min(50, 34 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(-6, 0, 90); far.lookAt(-6, 0, -200); far.updateProjectionMatrix();
+    const far = camera.clone(); far.clearViewOffset(); far.fov = Math.min(56, 42 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(0, 0, 90); far.lookAt(0, 2, -200); far.updateProjectionMatrix();
     renderer.render(room, far);
-    back.width = w; back.height = h; const c = back.getContext("2d");
-    c.filter = `blur(${Math.max(1.5, h / 210)}px)`; c.drawImage(view, -8, -8, w + 16, h + 16);
+    back.width = view.width; back.height = view.height; const c = back.getContext("2d"); c.drawImage(view, 0, 0);
+    const shade = c.createRadialGradient(back.width / 2, back.height * 0.45, back.height * 0.2, back.width / 2, back.height * 0.5, back.width * 0.75);
+    shade.addColorStop(0, "rgba(4,8,18,.06)"); shade.addColorStop(1, "rgba(4,8,18,.38)"); c.fillStyle = shade; c.fillRect(0, 0, back.width, back.height); // she stays the brightest
   }
   resize(); place.replaceChildren(back, view); const watcher = new ResizeObserver(resize); watcher.observe(place);
 
