@@ -242,7 +242,8 @@ diffuseColor.rgb = mix(vec3(0.035, 0.034, 0.05), diffuseColor.rgb, smoothstep(-0
 diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)));
 if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.16, 0.045, 0.06); // the inner side of the lips`);
   const inside = new T.MeshStandardMaterial({ color: 0x5a2836, roughness: 0.6 });
-  const face = new T.Mesh(g, [skin, inside, new T.MeshStandardMaterial({ color: 0x6d5566, roughness: 0.7 }), new T.MeshPhysicalMaterial({ color: 0xa8515f, roughness: 0.35, clearcoat: 0.6 }), new T.MeshPhysicalMaterial({ color: 0xf6f3ee, roughness: 0.25, clearcoat: 1 })]);
+  const face = new T.Mesh(g, [skin, inside, new T.MeshStandardMaterial({ color: 0x6d5566, roughness: 0.7 }), new T.MeshPhysicalMaterial({ color: 0xa8515f, roughness: 0.35, clearcoat: 0.6 }), painted(new T.MeshPhysicalMaterial({ color: 0xf6f3ee, roughness: 0.25, clearcoat: 1 }), faceMap, faceArea, "if (abs(vRest.x) > 1.75) discard;", // the back teeth would come through the lips
+      "diffuseColor.rgb = vec3(0.93, 0.91, 0.88) * smoothstep(2.1, 0.9, abs(vRest.x));")]);
   face.castShadow = face.receiveShadow = true; face.frustumCulled = false;
   const head = new T.Group(), inner = new T.Group(), pivot = new T.Vector3(0, -9, -1); head.position.copy(pivot); inner.position.copy(pivot).negate(); head.add(inner); inner.add(face);
   const eyeMap = eyeTexture(false), eyeLight = eyeTexture(true), eyes = info.eyes.map(({ c, r }) => {
