@@ -8,6 +8,8 @@ A voice agent that creates a contact in EspoCRM while you talk to it and watch t
 
 You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. English and Ukrainian.
 
+**Live demo:** https://voice-crm-agent-271417283995.us-central1.run.app (English, public EspoCRM demo, access code on request)
+
 ## Why it is built this way
 
 A language model is good at conversation and bad at promises: it can call "save" too early or say "saved" when nothing was saved. So **the model proposes and the code decides**:
