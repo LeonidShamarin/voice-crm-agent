@@ -34,3 +34,5 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; min-height:
 #chat .bad { color: var(--warn); }
 #form input { flex: 1; min-width: 0; }
 @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 12px; } header, #notice { margin-inline: 0; padding-inline: 12px; } #chat { height: 240px; } }
+
+dd .problem { display: block; color: #b42318; font-size: .85em; }

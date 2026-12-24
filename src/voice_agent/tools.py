@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Any
 
+from .contacts import BadValue, phone_in_groups, similar_domain
 from .crm.base import FIELDS, CrmDriver, CrmError, Values
 from .rules import (
     claims_saved,
@@ -92,12 +93,14 @@ class ToolBox:
         max_calls: int = 80,
         transcript_wait_s: float = 1.5,
         transcript_settle_s: float = 0.4,
+        country_code: str = "",
     ):
         self.crm = crm
         self.emit = emit
         self.max_calls = max_calls
         self.transcript_wait_s = transcript_wait_s
         self.transcript_settle_s = transcript_settle_s
+        self.country_code = country_code
         self.closing = False
         self._saved_names: tuple[str, ...] = ()
         self._utterance_at = 0.0
@@ -118,7 +121,10 @@ class ToolBox:
         self._utterance_open = False
         self._heard = ""
         self._utterances = 0
-        self._doubtful: tuple[str, int] | None = None
+        self._words = 0  # pieces of the user's speech so far
+        self._doubts: dict[tuple[str, str], int] = {}  # what the user was asked about, and when
+        self._refused_phone: tuple[str, int] | None = None
+        self._failures: dict[str, int] = {}
 
     # --- what the conversation layer reports ------------------------------------------
 
@@ -134,6 +140,7 @@ class ToolBox:
             self._utterances += 1
             text = " " + text
         self._utterance += text
+        self._words += 1
         self._utterance_at = time.monotonic()
         if has_objection(self._utterance, self._shown()):
             self._button_yes = False  # "no, wait" after the button takes the yes back
@@ -211,7 +218,7 @@ class ToolBox:
                 try:
                     result = await getattr(self, "_" + name)(**self._args(name, args))
                 except ValueError as e:
-                    result = _fail("invalid", str(e))
+                    result = _fail("invalid", str(e), **getattr(e, "details", {}))
                 except CrmError as e:
                     result = _fail("crm_error", str(e))
             entry = {
@@ -269,11 +276,11 @@ class ToolBox:
         self.values = dict.fromkeys(FIELDS, "")
         self.record_id = None
         self._duplicate_version = None
+        self._failures.clear()
         self._changed()
         self.status = Status.EDITING
 
     async def _set_field(self, field: str, value: str) -> dict[str, Any]:
-        value = clean_value(field, value)
         if self.status is Status.UNKNOWN:
             return _fail("unknown_outcome", "The last save has an unknown result. Tell the user.")
         if self.status is Status.SAVED:
@@ -282,12 +289,10 @@ class ToolBox:
                 "This contact is saved and cannot be edited here. For another contact call "
                 "open_contact_form.",
             )
-        if field == "email" and value and not await self._heard_ending(value):
-            return _fail(
-                "not_heard",
-                f"The user did not say the ending of {value}. Do not guess: ask for the full "
-                "address, and call set_field again after the answer.",
-            )
+        value, refusal = await self._check(field, value)
+        if refusal:
+            return self._refuse(field, refusal)
+        self._failures.pop(field, None)
         if self.status is Status.IDLE:
             await self._new_form()
         self._changed()
@@ -305,20 +310,99 @@ class ToolBox:
             )
         return result
 
+    async def _check(self, field: str, value: str) -> tuple[str, dict[str, Any] | None]:
+        """The clean value, or a refusal that says what is wrong with it."""
+        if field == "phone" and value and not await self._new_words(value):
+            return value, _fail(
+                "not_heard",
+                "The user has not said a new number yet. Never complete a number yourself: say "
+                "what is wrong and ask for the whole number.",
+            )
+        try:
+            value = clean_value(field, value, self.country_code)
+        except BadValue as e:
+            if not (e.possible and self._confirmed(e.details["problem"], e.possible)):
+                if field == "phone":
+                    self._refused_phone = (re.sub(r"\D", "", value), self._words)
+                extra = {}
+                if e.possible:
+                    extra["next"] = (
+                        "If the user says that the number is right, call set_field with it again."
+                    )
+                return value, _fail("invalid", str(e), **e.details, **extra)
+            value = e.possible
+        except ValueError as e:
+            return value, _fail("invalid", str(e))
+        if field != "email" or not value:
+            return value, None
+        if not await self._heard_ending(value):
+            return value, _fail(
+                "not_heard",
+                f"The user did not say the ending of {value}. Do not guess: ask for the full "
+                "address, and call set_field again after the answer.",
+                problem="email_ending",
+            )
+        domain, meant = value.rsplit("@", 1)[-1], similar_domain(value)
+        # "Yes, gmail.com" is a yes to the suggestion, not to the typo.
+        chosen = meant.split(".")[0]
+        corrected = chosen in self._utterance.lower() and chosen not in domain
+        if meant and (corrected or not self._confirmed("domain", domain)):
+            return value, _fail(
+                "check_domain",
+                f"{domain} looks like a mistake: ask whether {meant} was meant. If it was, call "
+                f"set_field with {meant}. If the user insists on {domain}, call set_field again.",
+                problem="email_domain_typo",
+                expected=meant,
+            )
+        return value, None
+
+    def _refuse(self, field: str, refusal: dict[str, Any]) -> dict[str, Any]:
+        """The user wanted another value, so an earlier yes must not save the old one."""
+        if self.status in (Status.EDITING, Status.CONFIRMING):
+            self._changed()
+            self.status = Status.EDITING
+        if old := self.values[field]:
+            refusal["form_still_shows"] = old
+        self._failures[field] = self._failures.get(field, 0) + 1
+        if self._failures[field] >= 2:
+            refusal["offer_typing"] = (
+                "This has failed more than once. Offer to type the value in the text box on the "
+                "page, or to leave this field empty."
+            )
+        return refusal
+
+    async def _new_words(self, phone: str) -> bool:
+        """After a refused number a different one needs new words from the user."""
+        if not self._refused_phone or not self._heard:
+            return True
+        old, words = self._refused_phone
+        new = re.sub(r"\D", "", phone)
+        if old.endswith(new.lstrip("0")) or new.endswith(old.lstrip("0")):
+            return True  # the same digits, for example with the country code
+        deadline = time.monotonic() + self.transcript_wait_s
+        while self._words == words and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+        return self._words != words
+
+    def _answered(self, reason: str, value: str) -> bool:
+        """Was the user asked about this very value, and have they answered since?"""
+        return self._utterances > self._doubts.get((reason, value), self._utterances)
+
+    def _confirmed(self, reason: str, value: str) -> bool:
+        if self._answered(reason, value):
+            return True
+        self._doubts[reason, value] = self._utterances
+        return False
+
     async def _heard_ending(self, email: str) -> bool:
         deadline = time.monotonic() + self.transcript_wait_s
         while self._heard or time.monotonic() < deadline:
             if ending_was_said(email, self._heard):
                 return True
-            # The user was asked about this very address and has answered since.
-            if (
-                self._doubtful
-                and self._doubtful[0] == email
-                and self._utterances > self._doubtful[1]
-            ):
+            if self._answered("ending", email):
                 return True
             if time.monotonic() >= deadline:
-                self._doubtful = (email, self._utterances)
+                self._doubts["ending", email] = self._utterances
                 return False
             await asyncio.sleep(0.05)
         return True  # there is no transcript at all, nothing to compare with
@@ -342,6 +426,8 @@ class ToolBox:
         result = {"ok": True, "read_back": {k: v for k, v in self.values.items() if v}}
         # Fisher and Fischer sound the same, so the surname is always spelled.
         result["last_name_spelled"] = ", ".join(self.values["last_name"].upper())
+        if self.values["phone"]:
+            result["phone_in_groups"] = phone_in_groups(self.values["phone"])
         if self._duplicate_version == self.version:
             result["warning"] = "A similar contact already exists. Ask if a second one is needed."
         return result

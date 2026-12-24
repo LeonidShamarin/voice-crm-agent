@@ -12,6 +12,14 @@ const T = {
     correction: "The agent spoke too early: the contact is not saved yet.",
     tools: { open_contact_form: "Opened the form", set_field: "Filled in", read_form: "Read the form", request_confirmation: "Asks to confirm", save_contact: "Saved and checked", cancel: "Discarded" },
     failed: "Not done",
+    problem: {
+      phone_characters: () => "only digits are possible", phone_country: () => "check the country code",
+      phone_length: (r) => r.expected ? `${r.prefix ? `after ${r.prefix} ` : ""}there must be ${r.expected} digits, not ${r.got}` : "too few digits",
+      phone_code: (r) => `${r.prefix} has no numbers that begin like this`,
+      email_at: () => "there must be one @ sign", email_name: () => "the part before @ is missing", email_domain: () => "the part after @ is missing",
+      email_ending: () => "check the ending, for example .com", email_dot: () => "a dot is in the wrong place",
+      email_characters: () => "Latin letters, digits and . _ - only", email_domain_typo: (r) => `is it ${r.expected}?`,
+    },
     ended: { stopped: "Finished.", idle: "Finished: nobody spoke for a while.", session_limit: "Finished: the time limit is reached.", no_provider: "The voice service is not available now. Try again later.", crm_down: "The CRM does not open right now. Try again later.", busy: "Someone is using the demo. Try again in a few minutes.", bad_code: "Wrong access code.", bad_language: "This language is not available.", daily_limit: "Today's limit of sessions is reached.", error: "Something failed. Start again.", lost: "The connection is lost." },
     notSaved: "The contact was not saved.", open: "Open in CRM", unsure: "It is not known whether the contact was saved: check the CRM.", finishing: "Finishing...",
   },
@@ -26,13 +34,21 @@ const T = {
     correction: "Агент поспішив: контакт ще не збережено.",
     tools: { open_contact_form: "Форму відкрито", set_field: "Заповнено", read_form: "Форму прочитано", request_confirmation: "Просить підтвердити", save_contact: "Збережено і перевірено", cancel: "Скасовано" },
     failed: "Не виконано",
+    problem: {
+      phone_characters: () => "можливі лише цифри", phone_country: () => "перевірте код країни",
+      phone_length: (r) => r.expected ? `${r.prefix ? `після ${r.prefix} ` : ""}має бути цифр: ${String(r.expected).replace("from", "від").replace("to", "до").replaceAll("or", "або")}, а не ${r.got}` : "замало цифр",
+      phone_code: (r) => `у ${r.prefix} немає номерів із таким початком`,
+      email_at: () => "має бути один знак @", email_name: () => "немає частини перед @", email_domain: () => "немає частини після @",
+      email_ending: () => "перевірте закінчення, наприклад .com", email_dot: () => "крапка не на своєму місці",
+      email_characters: () => "лише латинські літери, цифри та . _ -", email_domain_typo: (r) => `це ${r.expected}?`,
+    },
     ended: { stopped: "Завершено.", idle: "Завершено: довго ніхто не говорив.", session_limit: "Завершено: вичерпано ліміт часу.", no_provider: "Голосовий сервіс зараз недоступний. Спробуйте пізніше.", crm_down: "CRM зараз не відкривається. Спробуйте пізніше.", busy: "Демо зараз зайняте. Спробуйте за кілька хвилин.", bad_code: "Неправильний код доступу.", bad_language: "Ця мова недоступна.", daily_limit: "Вичерпано денний ліміт сесій.", error: "Сталася помилка. Почніть знову.", lost: "З'єднання втрачено." },
     notSaved: "Контакт не збережено.", open: "Відкрити в CRM", unsure: "Невідомо, чи збережено контакт: перевірте в CRM.", finishing: "Завершую...",
   },
 };
 
 let t = T.en, ws = null, ended = false, status = "idle", version = 0, session = 0, micStarting = false;
-let crmUrl = "";
+let crmUrl = "", problems = {}, shown = {};
 let ctx = null, micStream = null, micNode = null, micOn = false;
 let turn = 0, nextTime = 0, playing = new Set(), frameUrl = null, bubble = null;
 
@@ -57,7 +73,8 @@ function savingSound() {
 
 function showState(m) {
   if (m.status === "saving" && status !== "saving") savingSound();
-  status = m.status; version = m.version ?? 0;
+  if (["idle", "saved"].includes(m.status)) problems = {};
+  status = m.status; shown = m; version = m.version ?? 0;
   $("state").textContent = t.status[status]; $("state").dataset.status = status;
   $("decision").hidden = status !== "confirming";
   const known = /^https?:\/\//.test(crmUrl) && /^\w+$/.test(m.record_id || "");
@@ -66,6 +83,10 @@ function showState(m) {
   $("values").replaceChildren(...Object.entries(t.fields).flatMap(([k, label]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
     dt.textContent = label; dd.textContent = m.values[k] || "";
+    if (problems[k]) {
+      const why = document.createElement("span");
+      why.className = "problem"; why.textContent = problems[k]; dd.append(why);
+    }
     return [dt, dd];
   }));
 }
@@ -117,7 +138,14 @@ function onMessage(m) {
   else if (m.type === "interrupted") { turn = m.turn; stopSound(); bubble = null; }
   else if (m.type === "tool") {
     const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : "";
-    line(ok ? "step" : "step bad", ok ? `✓ ${t.tools[m.name] || m.name}${value}` : `! ${t.failed}: ${t.tools[m.name] || m.name}${value}`);
+    const why = ok ? "" : t.problem[m.result.problem]?.(m.result);
+    if (m.name === "set_field" && m.args.field) {
+      if (why) problems[m.args.field] = why; else if (ok) delete problems[m.args.field];
+      if (shown.values) showState(shown);
+    }
+    if (m.result.offer_typing) $("text").focus();
+    const time = m.ms >= 100 ? ` · ${(m.ms / 1000).toFixed(1)} s` : "";
+    line(ok ? "step" : "step bad", ok ? `✓ ${t.tools[m.name] || m.name}${value}${time}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${t.tools[m.name] || m.name}${value}`);
     bubble = null;
   }
   else if (m.type === "say") {
@@ -219,6 +247,8 @@ $("language").onchange = labels;
 const config = await (await fetch("/config")).json();
 document.title = $("title").textContent = config.title;
 $("language").replaceChildren(...config.languages.map((l) => new Option({ en: "English", uk: "Українська" }[l], l)));
+const own = navigator.language.slice(0, 2);
+if (config.languages.includes(own)) $("language").value = own;
 $("code").hidden = !config.code_required;
 labels(); live(false);
 // A link like https://demo.example/#code=abc fills the access code and is not sent to the server.

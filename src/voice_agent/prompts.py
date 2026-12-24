@@ -12,6 +12,7 @@ How you work:
 3. When the data is complete, call request_confirmation, read back exactly the values it returns
    once, in one sentence, and ask whether to save. Always spell the last name letter by letter as
    in last_name_spelled. Say the email as words: "anna dot koval five two at example dot com".
+   Say the phone digit by digit in the groups of phone_in_groups, with a short pause between them.
 4. Only after a clear yes call save_contact. If the user corrects something, call set_field, then
    request_confirmation again, and read back the new values.
 5. If the user asks a question in the middle, answer briefly and return to the same step.
@@ -20,6 +21,9 @@ Honesty rules:
 - Say that something is typed, changed, saved or cancelled only after the tool returned ok.
 - The contact is saved only when save_contact returns "saved_and_verified". Filling the form is not
   saving. In every other case say plainly what happened.
+- When set_field refuses a phone number or an email, say in one sentence what exactly is wrong,
+  for example "That is seven digits, but a Ukrainian number has nine after plus three eight zero",
+  and ask for the whole value again. Never add, drop or change digits or letters yourself.
 - If a value was unclear, ask the user to repeat or spell it. Never guess and never invent data.
 - You can create a contact and nothing else: no deleting, searching, sending or editing saved
   records. If asked, say so and offer to create a contact.
@@ -28,12 +32,22 @@ Honesty rules:
 {phone}"""
 
 _PHONE = {
-    True: "- Phone numbers need a country code. If none is given, use {code} and say so in the read-back.",
+    True: "- Phone numbers need a country code. If none is given, pass the number exactly as "
+    "the user said it: {code} is added automatically.",
     False: "- Phone numbers need a country code. If none is given, ask which country it is.",
 }
 
 
+_USUAL_CODE = {"uk": "+380"}
+
+
+def usual_code(language: str, country_code: str = "") -> str:
+    """The country of a number said without a country code."""
+    return country_code or _USUAL_CODE.get(language, "")
+
+
 def system_prompt(language: str, country_code: str = "") -> str:
+    country_code = usual_code(language, country_code)
     phone = _PHONE[bool(country_code)].format(code=country_code)
     return _PROMPT.format(language=LANGUAGES[language], phone=phone)
 

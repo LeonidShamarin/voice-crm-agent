@@ -1,5 +1,6 @@
 import pytest
 
+from voice_agent.contacts import BadValue, similar_domain
 from voice_agent.rules import (
     claims_saved,
     clean_value,
@@ -93,3 +94,85 @@ def test_same_value():
     assert not same_value("phone", "+12025550143", "+3802025550143")
     assert same_value("email", "A@b.com", "a@b.com")
     assert not same_value("last_name", "Koval", "koval")
+
+
+@pytest.mark.parametrize(
+    ("value", "problem", "words"),
+    [
+        ("+380 67 123 45", "phone_length", "after +380 there must be 9 digits, but there are 7"),
+        ("+380 67 123 45 678", "phone_length", "Too many digits"),
+        ("+1 555 0143", "phone_length", "after +1 there must be 10 digits, but there are 7"),
+        ("+380 11 123 45 67", "phone_code", "has no numbers"),
+        ("+999 123 456 789", "phone_country", "no country"),
+        ("067 123 45 67", "phone_country", "no + with the country code"),
+        ("+1 call me", "phone_characters", "only digits"),
+        ("+380 067 123 45 6", "phone_length", "9 digits, but there are 8"),
+        ("+44 7911 12345", "phone_length", "10 digits, but there are 9"),
+    ],
+)
+def test_wrong_phone_is_explained(value, problem, words):
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", value)
+    assert e.value.details["problem"] == problem and words in str(e.value)
+
+
+def test_phones_of_different_countries():
+    for value, clean in {
+        "+380 67 123 45 67": "+380671234567",
+        "+38 (067) 123-45-67": "+380671234567",
+        "+380 067 123 45 67": "+380671234567",  # the extra zero of the local form
+        "+44 20 7946 0958": "+442079460958",
+        "+49 1512 3456789": "+4915123456789",
+        "+48 512 345 678": "+48512345678",
+    }.items():
+        assert clean_value("phone", value) == clean
+
+
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [
+        ("anna.example.com", "email_at"), ("anna@company.con", "email_ending"), ("a@b@c.com", "email_at"), ("@example.com", "email_name"),
+        ("anna@", "email_domain"), ("anna@example", "email_ending"), ("anna@example.c", "email_ending"),
+        ("anna..k@example.com", "email_dot"), ("anna.@example.com", "email_dot"),
+        ("анна@example.com", "email_characters"), ("an,na@example.com", "email_characters"),
+        ("anna@exa_mple.com", "email_characters"),
+    ],
+)  # fmt: skip
+def test_wrong_email_is_explained(value, problem):
+    with pytest.raises(BadValue) as e:
+        clean_value("email", value)
+    assert e.value.details["problem"] == problem
+
+
+def test_similar_domain():
+    assert (
+        similar_domain("a@gmial.com") == "gmail.com" and similar_domain("a@gmail.co") == "gmail.com"
+    )
+    for fine in ("a@gmail.com", "a@mail.com", "a@ukr.net", "a@company.com.ua", "a@example.org"):
+        assert not similar_domain(fine), fine
+
+
+def test_local_phone_format():
+    for said in ("067 123 45 67", "380671234567", "0671234567", "00380 67 123 45 67"):
+        assert clean_value("phone", said, "+380") == "+380671234567"
+    assert clean_value("phone", "202 555 0143", "+1") == "+12025550143"
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", "067 123 45", "+380")
+    assert "first 0 there must be 10 digits, but there are 8" in str(e.value)
+    assert e.value.details == {
+        "problem": "phone_length", "prefix": "", "expected": "10", "got": 8,
+    }  # fmt: skip
+
+
+def test_unusual_number_is_possible():
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", "+1 555 123 4567")
+    assert e.value.possible == "+15551234567"
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", "+380 67 123 45")
+    assert e.value.possible == ""
+
+
+def test_email_written_as_words():
+    assert clean_value("email", "bob at gmail dot com") == "bob@gmail.com"
+    assert similar_domain("a@ykr.net") == "ukr.net" and not similar_domain("a@cloud.com")

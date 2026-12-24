@@ -85,7 +85,9 @@ async def main() -> int:
             r = await box.call("save_contact")
             check("accepted duplicate saved", r.get("status") == "saved_and_verified", r)
 
-            await fill(box, f"Phone{tag}", "", "+1 555 0143")
+            await fill(box, f"Phone{tag}", "")
+            # The agent refuses such a number itself, so it is typed past the agent.
+            await crm.set_field("phone", "+15550143")
             await confirm(box)
             r = await box.call("save_contact")
             check("CRM rejection reported", r.get("error") == "rejected", r)

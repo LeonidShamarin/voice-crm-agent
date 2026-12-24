@@ -209,4 +209,4 @@ def test_config():
     c = live_config("uk", "")
     assert c["speech_config"]["language_code"] == "uk-UA" and "Ukrainian" in c["system_instruction"]
     assert all(f["behavior"] == "BLOCKING" for f in c["tools"][0]["function_declarations"])
-    assert "use +1" in live_config("en", "+1")["system_instruction"]
+    assert "+1 is added" in live_config("en", "+1")["system_instruction"]

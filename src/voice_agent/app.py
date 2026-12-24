@@ -19,6 +19,7 @@ from playwright.async_api import async_playwright
 from .config import ROOT, Settings, load_settings
 from .crm.base import CrmError
 from .crm.espo import EspoDriver
+from .prompts import usual_code
 from .screen import screencast
 from .session import Outbox, Watch, handle_client, run_providers
 from .tools import ToolBox
@@ -230,7 +231,9 @@ def create_app(
                     log.exception("CRM did not open")
                     await emit("ended", reason="crm_down")
                     return
-                toolbox = ToolBox(crm, emit)
+                toolbox = ToolBox(
+                    crm, emit, country_code=usual_code(language, s.default_country_code)
+                )
                 talk = Conversation(toolbox, emit, outbox.audio, language)
                 await emit("ready", crm_url=s.crm_link)
                 await toolbox.emit_state()

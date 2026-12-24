@@ -20,6 +20,7 @@ A language model is good at conversation and bad at promises: it can call "save"
 | "Saved" must be true | the record is reopened from the server and compared field by field |
 | An unclear result is not repeated | if the CRM does not answer, the agent says so and does not press Save twice |
 | No invented data | an email ending the user did not say (a guessed ".com") is refused |
+| Wrong numbers and addresses are explained | digits are counted by the rules of each country ("there are eight digits, there must be ten"), a likely typo like gmial.com is asked about; the model may not complete a number by itself |
 | A false "it is saved" is corrected | the agent's own words are checked against the real state |
 
 ## How it works
@@ -44,10 +45,11 @@ A simulated user talks to the running agent by voice or text, and the CRM's API 
 | | |
 |---|---|
 | Final version, 15 scenarios, 2 rounds | 30 of 30 passed |
+| After adding the number and address checks, 18 scenarios | 21 of 22 runs passed |
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
 | From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
 | Sound stops after an interruption | about 0.3 s (2 measurements) |
-| Unit tests | 188 |
+| Unit tests | 222 |
 | Driver and rules on a live EspoCRM | 13 of 13 checks |
 
 Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.
@@ -57,6 +59,7 @@ Scenarios: all data at once, in pieces, a correction before saving, "yes, but...
 - "Fisher" was stored as "Fischer": now the surname is always spelled back.
 - The model completed "martin@example" with ".com": now the code refuses an ending that was not said.
 - With a strong accent "anna" became "n" in an email. The agent read it back correctly, but the simulated user did not check. Now it checks all fields like a person would, and corrections are counted (none were needed in the final rounds).
+- In the last run "Foster" was heard as "first". The agent kept asking for the surname, but the simulated user never answered. Now it does.
 - The reserve voice lost the surname when the user paused in the middle of a sentence. Fixed, then checked in 2 scenarios only.
 
 ## Run it
@@ -92,6 +95,7 @@ For the last two: `pip install -r requirements-eval.txt`.
 
 - It creates contacts and does nothing else: no deleting, searching or editing of saved records.
 - The simulated user is synthetic speech. Real microphones, echo and noisy rooms were tested much less. Headphones help.
+- Speech recognition itself sometimes completes a short phone number: "...555 01" was heard as "555-0101". The code cannot see that, so the number is always read back digit by digit before saving.
 - Names that sound the same (Fisher, Fischer) cannot be told apart by ear, so the agent always spells the surname.
 - The reserve voice is slower and sounds simpler than the main one.
 - The driver relies on the page markup of EspoCRM (tested with 10.1.9 and the public demo). A big change of the interface would need new selectors.

@@ -345,3 +345,85 @@ async def test_false_claim_about_the_second_contact(box):
     await fill(box, last_name="Miller")
     assert box.false_claim("The contact is saved.")
     assert not box.false_claim("Koval has been saved.")
+
+
+async def test_wrong_phone_keeps_the_form(box, crm):
+    await fill(box, last_name="Koval")
+    r = await box.call("set_field", {"field": "phone", "value": "+3806712345"})
+    assert (r["error"], r["problem"], r["got"], r["expected"]) == (
+        "invalid",
+        "phone_length",
+        7,
+        "9",
+    )
+    assert box.values["phone"] == ""
+
+
+async def test_domain_typo_is_asked_once(box):
+    await fill(box, last_name="Koval")
+    box.user_said("anna at gmial dot com")
+    args = {"field": "email", "value": "anna@gmial.com"}
+    assert (await box.call("set_field", args))["error"] == "check_domain"
+    assert (await box.call("set_field", args))["error"] == "check_domain"  # no answer yet
+    box.agent_spoke()
+    box.user_said("Yes, gmial dot com, that is right")
+    assert (await box.call("set_field", args))["ok"]
+
+
+async def phone(box, value):
+    return await box.call("set_field", {"field": "phone", "value": value})
+
+
+async def test_refused_phone_cancels_the_yes(box, crm):
+    """The old number must not be saved when the user has just asked for another one."""
+    await fill(box, last_name="Koval", phone="+380671234567")
+    await agree(box)
+    r = await phone(box, "+38067123456")
+    assert r["form_still_shows"] == "+380671234567" and box.status is Status.EDITING
+    assert not box.button_confirm(box.version)
+    box.agent_spoke()
+    box.user_said("Ok, yes")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_model_cannot_complete_the_number(box):
+    await fill(box, last_name="Koval")
+    box.user_said("plus 380 67 123 45 6")
+    assert (await phone(box, "+38067123456"))["problem"] == "phone_length"
+    assert (await phone(box, "+380671234560"))["error"] == "not_heard"
+    box.agent_spoke()
+    box.user_said("plus 380 67 123 45 67")
+    assert (await phone(box, "+380671234567"))["ok"]
+
+
+async def test_unusual_number_is_accepted_after_an_answer(box):
+    await fill(box, last_name="Koval")
+    box.user_said("plus 1 555 123 4567")
+    assert (await phone(box, "+15551234567"))["problem"] == "phone_code"
+    assert (await phone(box, "+15551234567"))["problem"] == "phone_code"
+    box.agent_spoke()
+    box.user_said("Yes, it is right")
+    assert (await phone(box, "+15551234567"))["ok"]
+
+
+async def test_typing_is_offered_after_two_failures(box):
+    await fill(box, last_name="Koval")
+    assert "offer_typing" not in await phone(box, "+38067")
+    assert "offer_typing" in await phone(box, "+38067")
+
+
+async def test_yes_to_the_suggested_domain(box):
+    await fill(box, last_name="Koval")
+    box.user_said("anna at gmial dot com")
+    args = {"field": "email", "value": "anna@gmial.com"}
+    assert (await box.call("set_field", args))["error"] == "check_domain"
+    box.agent_spoke()
+    box.user_said("Yes, gmail dot com")
+    assert (await box.call("set_field", args))["error"] == "check_domain"
+    assert (await box.call("set_field", {**args, "value": "anna@gmail.com"}))["ok"]
+
+
+async def test_phone_is_read_in_groups(box):
+    await fill(box, last_name="Koval", phone="+380671234567")
+    r = await box.call("request_confirmation")
+    assert r["phone_in_groups"].startswith("+380 67 123")

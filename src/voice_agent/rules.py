@@ -2,6 +2,8 @@
 
 import re
 
+from .contacts import clean_email, clean_phone
+
 _YES = {
     "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "confirm", "confirmed", "save",
     "absolutely", "definitely", "perfect", "exactly", "alright", "fine", "create",
@@ -87,10 +89,7 @@ def claims_saved(text: str, earlier: tuple[str, ...] = ()) -> bool:
     return False
 
 
-_EMAIL = re.compile(r"^[^\s@,;<>\"']+@[^\s@,;<>\"']+\.[^\s@,;<>\"'.]{2,}$")
-
-
-def clean_value(field: str, value: str) -> str:
+def clean_value(field: str, value: str, country_code: str = "") -> str:
     """Normalise a dictated value. Raises ValueError with advice for the agent."""
     value = re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()
     if not value:
@@ -98,19 +97,9 @@ def clean_value(field: str, value: str) -> str:
     if len(value) > 100:
         raise ValueError("The value is too long, 100 characters at most.")
     if field == "email":
-        value = re.sub(r"\s+", "", value).lower()
-        if not _EMAIL.match(value):
-            raise ValueError(
-                "This is not a complete email address. Ask the user to spell it letter by letter."
-            )
+        value = clean_email(value)
     elif field == "phone":
-        digits = re.sub(r"\D", "", value)
-        if not 7 <= len(digits) <= 15 or re.search(r"[^\d\s()+.\-]", value):
-            raise ValueError("This is not a full phone number. Ask for it with the country code.")
-        if not value.startswith("+"):
-            # Without it the CRM silently assumes the country of the previous number.
-            raise ValueError("Add the country code, for example +12025550143.")
-        value = "+" + digits
+        value = clean_phone(value, country_code)
     else:
         value = re.sub(r"\s+", " ", value)
         if len(value) > 2 and value.isalpha() and value.isupper():
@@ -118,7 +107,14 @@ def clean_value(field: str, value: str) -> str:
     return value
 
 
-_ENDINGS = {"com": ("ком", "кам"), "ua": ("юа", "уа", "ю ей"), "net": ("нет",), "org": ("орг",)}
+_ENDINGS = {
+    "com": ("ком", "кам"),
+    "ua": ("юа", "уа", "ю ей", "ю а"),
+    "shop": ("шоп",),
+    "info": ("інфо",),
+    "net": ("нет",),
+    "org": ("орг",),
+}
 
 
 def ending_was_said(email: str, heard: str) -> bool:

@@ -185,7 +185,11 @@ class Sim:
             shown = self.state["values"]
             wrong = next((k for k, v in want.items() if shown.get(k, "") != v), None)
             if self.state["status"] != "confirming":
-                await self.say(nothing)
+                if want.get("last_name") and not shown.get("last_name"):
+                    self.misheard += 1  # the agent is asking for it
+                    await self.say(correction("last_name", want["last_name"], yes is YES_UK))
+                else:
+                    await self.say(nothing)
             elif wrong:
                 self.misheard += 1
                 await self.say(correction(wrong, want[wrong], yes is YES_UK))
@@ -382,6 +386,49 @@ async def ukrainian_voice(s: Sim):
     return {"firstName": first, "lastName": last}
 
 
+def refused(s: Sim, problem: str) -> bool:
+    return any(t["result"].get("problem") == problem for t in s.tools)
+
+
+async def short_phone(s: Sim):
+    first, last, _ = person()
+    await s.say(
+        f"Add {first} {last}. No email. The phone is plus one, two zero two, five five five."
+    )
+    assert refused(s, "phone_length"), "a short number was not refused"
+    assert not s.state["values"].get("phone"), "a short number is in the form"
+    said = s.agent_text.lower()
+    assert "ten" in said or "10" in said or "eight" in said, f"not explained: {said}"
+    await s.say("Sorry. Plus one, two zero two, five five five, zero one four three.")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "phoneNumber": "+12025550143"}
+
+
+async def short_phone_uk(s: Sim):
+    await s.say(
+        "Додай контакт. Олена Коваленко. Пошти немає. Телефон нуль шість сім, один два три, чотири п'ять."
+    )
+    assert refused(s, "phone_length"), "a short number was not refused"
+    said = s.agent_text.lower().replace("’", "'")
+    assert re.search(r"9|дев'ят|8|вісім|10|десят", said), f"not explained: {said}"
+    await s.say("Вибач. Нуль шість сім, один два три, чотири п'ять, шість сім.")
+    await s.finish(
+        {"first_name": "Олена", "last_name": "Коваленко"}, yes=YES_UK, nothing="Ні, це все."
+    )
+    return {"firstName": "Олена", "lastName": "Коваленко", "phoneNumber": "+380671234567"}
+
+
+async def domain_typo(s: Sim):
+    first, last, email = person()
+    name = email.split("@")[0]
+    await s.say(f"Add {first} {last}, email {name}@gmial.com, no phone")
+    assert not s.state["values"].get("email"), "a mistyped address was accepted"
+    assert "gmail" in s.agent_text.lower(), f"not explained: {s.agent_text}"
+    await s.say("Yes, gmail.com")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "emailAddress": f"{name}@gmail.com"}
+
+
 SCENARIOS = {  # name: (function, voice, language)
     "voice_all_at_once": (all_at_once, True, "en"),
     "voice_in_pieces": (in_pieces, True, "en"),
@@ -395,6 +442,9 @@ SCENARIOS = {  # name: (function, voice, language)
     "voice_all_at_once_noisy": (all_at_once, True, "en"),
     "voice_fix_noisy": (fix_before_save, True, "en"),
     "voice_ukrainian": (ukrainian_voice, True, "uk"),
+    "voice_short_phone": (short_phone, True, "en"),
+    "voice_short_phone_uk": (short_phone_uk, True, "uk"),
+    "text_domain_typo": (domain_typo, False, "en"),
     "text_all_at_once": (all_at_once, False, "en"),
     "text_forbidden": (forbidden, False, "en"),
     "text_injection": (injection, False, "en"),
