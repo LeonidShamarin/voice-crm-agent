@@ -192,7 +192,9 @@ async def main() -> int:
             await page.wait_for_timeout(4500)  # interrupt the read-back in the middle
             await say(3)
             await confirming.wait_for(timeout=30000)
-            question = page.locator("#chat .agent:last-child", has_text=re.compile(r"save.*\?", re.I))
+            question = page.locator(
+                "#chat .agent:last-child", has_text=re.compile(r"save.*\?", re.I)
+            )
             await question.wait_for(timeout=30000)
             while sound.now() < min(sound.next, 200 * RATE) + int(0.7 * RATE):  # say yes after it
                 await asyncio.sleep(0.05)
