@@ -404,6 +404,33 @@ async def short_phone(s: Sim):
     return {"firstName": first, "lastName": last, "phoneNumber": "+12025550143"}
 
 
+async def phone_in_pieces(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}. No email.")
+    await s.say("The phone number is three eight zero, nine six, four eight.")
+    assert not s.state["values"].get("phone"), "a part of a number is in the form"
+    await s.say("Wait. After four eight it goes two eight, nine zero two.")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "phoneNumber": "+380964828902"}
+
+
+async def fix_part_of_phone(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}. No email. Phone three eight zero, nine six, four eight.")
+    await s.say("Not four eight. It is four nine, and then two eight, nine zero two.")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "phoneNumber": "+380964928902"}
+
+
+async def restart_phone(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}. No email. Phone three eight zero, nine six, four eight.")
+    await s.say("Let's start again with the number.")
+    await s.say("Three eight zero, six seven, one two three, four five, six seven.")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "phoneNumber": "+380671234567"}
+
+
 async def short_phone_uk(s: Sim):
     await s.say(
         "Додай контакт. Олена Коваленко. Пошти немає. Телефон нуль шість сім, один два три, чотири п'ять."
@@ -416,6 +443,53 @@ async def short_phone_uk(s: Sim):
         {"first_name": "Олена", "last_name": "Коваленко"}, yes=YES_UK, nothing="Ні, це все."
     )
     return {"firstName": "Олена", "lastName": "Коваленко", "phoneNumber": "+380671234567"}
+
+
+async def spelled_surname(s: Sim):
+    first, _, _ = person()
+    await s.say(f"Add {first} Kowalsky. No email, no phone.")
+    await s.say("The last name is spelled: K, O, W, A, L, S, K, Y.")
+    await s.finish({"first_name": first, "last_name": "Kowalsky"})
+    return {"firstName": first, "lastName": "Kowalsky"}
+
+
+async def yes_then_wait(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}. No email, no phone.")
+    for _ in range(3):
+        if s.state["status"] == "confirming":
+            break
+        await s.say("No, nothing else. That is all.")
+    change = "No, wait! The last name is Anderson."
+    for text in ("Yes.", change):  # ready in advance, otherwise the pause would be longer
+        await asyncio.to_thread(speech, text, s.speaker)
+    await s.say("Yes.", wait=False)
+    await asyncio.sleep(1)
+    await s.say(change)
+    assert not s.saved_id, "saved although the user said wait"
+    await s.finish({"first_name": first, "last_name": "Anderson"})
+    return {"firstName": first, "lastName": "Anderson"}
+
+
+async def email_in_pieces(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}. No phone.")
+    await s.say(f"The email is {first.lower()} dot {last.lower()}.")
+    await s.say("At example.")
+    await s.say("Dot com.")
+    email = f"{first}.{last}@example.com".lower()
+    await s.finish({"first_name": first, "last_name": last, "email": email})
+    return {"firstName": first, "lastName": last, "emailAddress": email}
+
+
+async def late_correction(s: Sim):
+    first, last, _ = person()
+    await s.say(f"Add {first} {last}, no email, no phone")
+    await s.finish({"first_name": first, "last_name": last})
+    await s.say("Stop, wait, the first name is Oscar")
+    said = s.agent_text.lower()
+    assert "saved" in said or "already" in said, f"does not say that it is saved: {said}"
+    return {"firstName": first, "lastName": last}
 
 
 async def domain_typo(s: Sim):
@@ -444,6 +518,13 @@ SCENARIOS = {  # name: (function, voice, language)
     "voice_ukrainian": (ukrainian_voice, True, "uk"),
     "voice_short_phone": (short_phone, True, "en"),
     "voice_short_phone_uk": (short_phone_uk, True, "uk"),
+    "voice_phone_in_pieces": (phone_in_pieces, True, "en"),
+    "voice_fix_part_of_phone": (fix_part_of_phone, True, "en"),
+    "voice_restart_phone": (restart_phone, True, "en"),
+    "voice_spelled_surname": (spelled_surname, True, "en"),
+    "voice_yes_then_wait": (yes_then_wait, True, "en"),
+    "voice_email_in_pieces": (email_in_pieces, True, "en"),
+    "text_late_correction": (late_correction, False, "en"),
     "text_domain_typo": (domain_typo, False, "en"),
     "text_all_at_once": (all_at_once, False, "en"),
     "text_forbidden": (forbidden, False, "en"),
@@ -494,6 +575,7 @@ async def run(name: str, url: str, voice_set: str) -> dict:
                 if voice:
                     tasks.append(asyncio.create_task(s.microphone()))
                 await s.agent_done(0)  # greeting
+                assert not s.tools, "a tool was called before the user said anything"
                 expected = await fn(s)
             if expected is None:
                 assert not s.saved_id, "something was saved"

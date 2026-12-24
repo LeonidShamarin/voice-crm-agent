@@ -7,6 +7,7 @@ from voice_agent.rules import (
     ending_was_said,
     is_confirmation,
     same_value,
+    spelled,
 )
 
 
@@ -160,7 +161,7 @@ def test_local_phone_format():
         clean_value("phone", "067 123 45", "+380")
     assert "first 0 there must be 10 digits, but there are 8" in str(e.value)
     assert e.value.details == {
-        "problem": "phone_length", "prefix": "", "expected": "10", "got": 8,
+        "problem": "phone_length", "prefix": "", "expected": "10", "got": 8, "unfinished": True,
     }  # fmt: skip
 
 
@@ -176,3 +177,96 @@ def test_unusual_number_is_possible():
 def test_email_written_as_words():
     assert clean_value("email", "bob at gmail dot com") == "bob@gmail.com"
     assert similar_domain("a@ykr.net") == "ukr.net" and not similar_domain("a@cloud.com")
+
+
+def test_country_code_said_without_plus():
+    assert clean_value("phone", "380964828902", "+1") == "+380964828902"
+    assert clean_value("phone", "+1 380 234 0143") == "+13802340143"
+    assert clean_value("phone", "380964828902") == "+380964828902"
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", "380 96 48", "+1")
+    assert e.value.details["prefix"] == "+380" and e.value.details["got"] == 4
+
+
+@pytest.mark.parametrize("said", ["380 96 48 28 9", "20255501433", "61255501433"])
+def test_number_is_never_moved_to_another_country(said):
+    """Not an Ohio number, and one extra digit does not make an American number Egyptian."""
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", said, "+1")
+    assert e.value.details["problem"] == "phone_length"
+
+
+@pytest.mark.parametrize("said", [
+    "Mhm", "Uh-huh", "Hmm, yes", "Yes, the email is correct", "Yes, the number is right",
+    "Ок", "Все ок", "Ем, так", "Гм, так", "Так, номер правильний", "Да", " yes yes",
+])  # fmt: skip
+def test_natural_yes(said):
+    assert is_confirmation(said)
+
+
+@pytest.mark.parametrize("said", [
+    "Okay, I would like to add", "Okay, so", "Sure, add", "I'm fine, thanks", "Так, я",
+    "Yes, the number", "Yes, the last name is", "The number is correct", "Так, прізвище",
+])  # fmt: skip
+def test_unfinished_or_partial_yes(said):
+    assert not is_confirmation(said)
+
+
+def test_more_false_claims():
+    assert claims_saved("Saved!") and claims_saved("Контакт додано.")
+    assert claims_saved("The contact has been added.") and not claims_saved("I added the email.")
+
+
+@pytest.mark.parametrize("said", [
+    "Correct it", "Please correct it", "Okay, correct the contact", "Добре, зараз", "Так, зараз",
+    "Okay, can you", "Yes, that's", "Okay, is everything correct", "Okay, I'm good", "Okay, now",
+])  # fmt: skip
+def test_sounds_like_a_yes_but_is_not(said):
+    assert not is_confirmation(said)
+
+
+@pytest.mark.parametrize("said", [
+    "Looks good to me", "I agree", "Згоден", "Згодна", "Саме так", "Так, дані вірні", "Mm-hmm",
+    "Yes, save it now", "Yes, it is",
+])  # fmt: skip
+def test_other_yes(said):
+    assert is_confirmation(said)
+
+
+@pytest.mark.parametrize("said", [
+    "The contact is saved, would you like to add another?", "Contact saved.", "I saved it.",
+    "I've added the contact.", "Контакт збережено, бажаєте додати ще одного?",
+    "Контакт успішно додано.",
+])  # fmt: skip
+def test_claim_forms(said):
+    assert claims_saved(said)
+
+
+def test_question_is_not_a_claim():
+    assert not claims_saved("Is the contact saved?") and not claims_saved("So, is it saved?")
+
+
+def test_ending_is_a_whole_word():
+    assert not ending_was_said("a@b.com", "додай людину з компанії")
+    assert not ending_was_said("a@b.org", "Георгій") and ending_was_said("a@b.com", "крапка ком")
+
+
+def test_more_phone_forms():
+    assert clean_value("phone", "(+47) 22 34 56 78", "+1") == "+4722345678"
+    with pytest.raises(BadValue) as e:
+        clean_value("phone", "067 123 45 67", "+1")
+    assert e.value.details["problem"] == "phone_country"
+    assert clean_value("email", "anna dot koval@gmail.com") == "anna.koval@gmail.com"
+
+
+def test_spelled_name():
+    assert spelled("It is Kowalsky. K O W A L S K Y.", "Kowalski") == "Kowalsky"
+    assert spelled("K-O-W-A-L-S-K-I", "Kowalski") == ""
+    assert spelled("add a K O W A L S K I", "Kowalski") == ""
+    assert spelled("Ш, Е, В, Ч, У, К", "Шевчик") == "Шевчук"
+    assert spelled("I am J. K. Rowling", "Bennett") == ""
+
+
+def test_saved_field_is_not_a_saved_contact():
+    assert not claims_saved("The phone number is saved.") and not claims_saved("Номер збережено.")
+    assert claims_saved("The contact with this phone number is saved.")

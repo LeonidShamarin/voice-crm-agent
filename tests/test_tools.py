@@ -427,3 +427,161 @@ async def test_phone_is_read_in_groups(box):
     await fill(box, last_name="Koval", phone="+380671234567")
     r = await box.call("request_confirmation")
     assert r["phone_in_groups"].startswith("+380 67 123")
+
+
+async def test_number_said_in_pieces(box):
+    """Growing digits are not failures, and the parts make one number."""
+    await fill(box, last_name="Koval")
+    for said, so_far in [("380", "380"), ("96", "38096"), ("48", "3809648")]:
+        box.agent_spoke()
+        box.user_said(said)
+        r = await phone(box, "+" + so_far)
+        assert r["digits_so_far"] == so_far and "offer_typing" not in r, r
+    box.agent_spoke()
+    box.user_said("then 28 902")
+    assert (await phone(box, "+380964828902"))["ok"]
+
+
+async def test_correction_right_after_saving(box):
+    """The agent must learn that the old contact is in the CRM, not silently make a second one."""
+    await fill(box, first_name="Oliver", last_name="Bennett")
+    await agree(box)
+    assert (await box.call("save_contact"))["ok"]
+    box.user_said("Stop, wait, his name is Oscar")
+    r = await box.call("set_field", {"field": "first_name", "value": "Oscar"})
+    assert r["error"] == "already_saved"
+    r = await box.call("open_contact_form")
+    assert "Oliver Bennett IS already saved" in r["note"]
+
+
+async def test_second_contact_starts_without_old_evidence(box):
+    box.user_said("Anna Koval, anna at gmail dot com")
+    await fill(box, last_name="Koval", email="anna@gmail.com")
+    await agree(box)
+    assert (await box.call("save_contact"))["ok"]
+    box.user_said("Now Dan Foster, email dan at yahoo")
+    await box.call("open_contact_form")
+    r = await box.call("set_field", {"field": "email", "value": "dan@yahoo.com"})
+    assert r["error"] == "not_heard"
+
+
+async def test_okay_after_an_objection(box, crm):
+    await fill(box, last_name="Koval")
+    await box.call("request_confirmation")
+    box.agent_spoke()
+    box.user_said("No, the surname is wrong")
+    box.agent_spoke("What is the right one?")
+    box.user_said("Okay")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+    await box.call("request_confirmation")
+    box.agent_spoke()
+    box.user_said("Yes")
+    assert (await box.call("save_contact"))["ok"]
+
+
+async def test_yes_after_the_cancel_button(box, crm):
+    await fill(box, last_name="Koval")
+    await box.call("request_confirmation")
+    box.agent_spoke()
+    box.withdraw()
+    box.agent_spoke("Shall I discard it?")
+    box.user_said("Yes")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_one_moment_is_not_a_read_back(box, crm):
+    await fill(box, last_name="Koval")
+    await box.call("request_confirmation")
+    box.agent_spoke("One moment.")
+    box.user_said("Okay")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_button_and_the_beginning_of_a_correction(box, crm):
+    await fill(box, last_name="Koval")
+    await box.call("request_confirmation")
+    box.agent_spoke()
+    assert box.button_confirm(box.version)
+    box.user_said("The last name")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_unknown_result_is_remembered(box, crm):
+    box.status = Status.UNKNOWN
+    assert box.false_claim("The contact is saved.")
+    assert "unknown" in (await box.call("open_contact_form"))["note"]
+
+
+async def test_vague_words_do_not_unlock_a_refused_value(box):
+    await fill(box, last_name="Koval")
+    box.user_said("bob at gmial dot com")
+    args = {"field": "email", "value": "bob@gmial.com"}
+    assert (await box.call("set_field", args))["error"] == "check_domain"
+    box.agent_spoke()
+    box.user_said("What?")
+    assert (await box.call("set_field", args))["error"] == "check_domain"
+    assert (await phone(box, "+38067123456"))["problem"] == "phone_length"
+    box.agent_spoke()
+    box.user_said("Hmm")
+    assert (await phone(box, "+380671234560"))["error"] == "not_heard"
+
+
+async def test_spelled_surname_wins(box):
+    box.user_said("It is Kowalsky. K O W A L S K Y")
+    args = {"field": "last_name", "value": "Kowalski"}
+    r = await box.call("set_field", args)
+    assert r["error"] == "check_spelling" and r["expected"] == "Kowalsky"
+    assert (await box.call("set_field", {**args, "value": "Kowalsky"}))["ok"]
+
+
+async def test_spelling_is_checked_before_the_read_back(box):
+    await fill(box, last_name="Kowalski")
+    box.user_said("No. K O W A L S K Y")
+    assert (await box.call("request_confirmation"))["error"] == "check_spelling"
+    box.agent_spoke()
+    box.user_said("Kowalski with an i at the end")
+    assert (await box.call("request_confirmation"))["ok"]
+
+
+async def test_same_value_again_is_reported(box):
+    await fill(box, last_name="Koval")
+    assert "unchanged" in await box.call("set_field", {"field": "last_name", "value": "Koval"})
+
+
+async def test_speech_after_yes_is_waited_for(crm, events):
+    """The words "no, wait" come only when the phrase has ended, but the voice is heard at once."""
+    box = ToolBox(crm, events, transcript_wait_s=0.1, transcript_settle_s=0)
+    await fill(box, last_name="Koval")
+    await agree(box)
+    await asyncio.sleep(0.35)
+    import time
+
+    box.voice_at = time.monotonic()
+    task = asyncio.create_task(box.call("save_contact"))
+    await asyncio.sleep(0.6)
+    assert not task.done()
+    box.user_said(" No, wait")
+    assert (await task)["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_cough_after_yes_only_delays(crm, events):
+    import time
+
+    box = ToolBox(crm, events, transcript_wait_s=0.1, transcript_settle_s=0)
+    await fill(box, last_name="Koval")
+    await agree(box)
+    box.voice_at = time.monotonic() - 2
+    box._utterance_at = time.monotonic() - 3
+    assert (await box.call("save_contact"))["ok"]
+
+
+async def test_glued_domain(box):
+    await fill(box, last_name="Harrison")
+    box.user_said("laura dot harrison at example")
+    args = {"field": "email", "value": "laura.harrison@example.com"}
+    assert (await box.call("set_field", args))["error"] == "not_heard"
+    box.agent_spoke()
+    box.user_said("dot com")
+    r = await box.call("set_field", {**args, "value": "laura@harrisonexample.com"})
+    assert r["error"] == "not_heard"
+    assert (await box.call("set_field", args))["ok"]

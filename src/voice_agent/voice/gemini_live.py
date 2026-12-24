@@ -76,7 +76,7 @@ class _Session:
         self.agent_text = ""
 
     async def run(self) -> None:
-        fresh = self.talk.turns == 0
+        fresh = self.talk.turns == 0 and not self.talk.greeted
         await self.session.send_realtime_input(
             text=GREETING if fresh else resumed(self.talk.toolbox.summary())
         )
@@ -111,7 +111,7 @@ class _Session:
                     self.talk.inbox.put_back((kind, data))  # the next connection will send it
                     raise
                 if kind == "text":
-                    await self.talk.user_text(data)
+                    await self.talk.user_text(" " + data)
 
     async def _receive(self) -> None:
         empty = 0

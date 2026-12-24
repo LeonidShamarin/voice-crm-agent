@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from urllib.parse import urlparse
@@ -39,7 +40,10 @@ BROWSER_ARGS = [
 BROWSER_MAX_AGE_S = 3600
 START_TIMEOUT_S = 60
 MAX_AUDIO_BYTES = 32000
-MAX_WAITING = 8  # connections that have not said hello yet
+MAX_WAITING = 40  # connections that have not said hello yet
+MAX_WAITING_PER_IP = 4
+HELLO_TIMEOUT_S = 5
+CLOSE_TIMEOUT_S = 10
 WRONG_CODE_DELAY_S = 1.5
 SETTLE_TIMEOUT_S = 60
 CSP = (
@@ -77,11 +81,13 @@ class BrowserPool:
         browser, playwright = self._browser, self._playwright
         self._browser = self._playwright = None
         with contextlib.suppress(Exception):
-            if browser:
-                await browser.close()
+            async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                if browser:
+                    await browser.close()
         with contextlib.suppress(Exception):
-            if playwright:
-                await playwright.stop()
+            async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                if playwright:
+                    await playwright.stop()
 
 
 def default_providers(s: Settings) -> list:
@@ -101,8 +107,12 @@ async def espo_session(pool: BrowserPool, s: Settings, on_jpeg):
         async with screencast(crm.page, on_jpeg):
             yield crm
     finally:
-        with contextlib.suppress(Exception):
-            await crm.close()
+        try:
+            async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                await crm.close()
+        except Exception:  # a browser that hangs must not be given to the next visitor
+            log.warning("the CRM page did not close, the browser is replaced")
+            await pool.close()
 
 
 def create_app(
@@ -114,7 +124,7 @@ def create_app(
     pool = BrowserPool()
     busy = asyncio.Lock()
     day = {"date": "", "count": 0}
-    waiting = {"count": 0}
+    waiting: Counter[str] = Counter()
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -164,18 +174,26 @@ def create_app(
             return "busy"
         return None
 
+    def crowded(ip: str) -> bool:
+        return waiting[ip] >= MAX_WAITING_PER_IP or waiting.total() >= MAX_WAITING
+
     @app.websocket("/ws")
     async def ws(ws: WebSocket):
+        # The proxy adds the real address at the end, everything before it can be forged.
+        forwarded = ws.headers.get("x-forwarded-for", "").rsplit(",", 1)[-1].strip()
+        ip = forwarded or (ws.client.host if ws.client else "")
         origin = ws.headers.get("origin", "")
         ours = s.public_origin or f"{urlparse(origin).scheme}://{ws.headers.get('host')}"
-        if not origin or origin != ours or waiting["count"] >= MAX_WAITING:
+        if not origin or origin != ours or crowded(ip):
             await ws.close(code=1008)
             return
-        waiting["count"] += 1
+        waiting[ip] += 1
         try:
             hello = await greet(ws)
         finally:
-            waiting["count"] -= 1
+            waiting[ip] -= 1
+            if not waiting[ip]:
+                del waiting[ip]
         if hello is None:
             return
         async with busy:
@@ -191,7 +209,7 @@ def create_app(
         """The first message with the access code. None means the connection was refused."""
         await ws.accept()
         try:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(HELLO_TIMEOUT_S):
                 hello = json.loads(await ws.receive_text())
             if not isinstance(hello, dict):
                 raise ValueError

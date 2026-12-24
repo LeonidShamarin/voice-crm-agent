@@ -125,7 +125,7 @@ class GroqFallback:
         interrupted = asyncio.Event()
         pending: asyncio.Queue = asyncio.Queue()
         async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
-            fresh = talk.turns == 0
+            fresh = talk.turns == 0 and not talk.greeted
             pending.put_nowait(("system", GREETING if fresh else resumed(talk.toolbox.summary())))
             worker = asyncio.create_task(self._work(client, talk, pending, interrupted))
             getter = asyncio.create_task(talk.inbox.get())
@@ -176,7 +176,7 @@ class GroqFallback:
                         await self._say(talk, self._unheard)
                     continue
             if kind in ("audio", "text"):
-                await talk.user_text(data)
+                await talk.user_text(" " + data)
             self._history.append({"role": "user", "content": data})
             if await self._answer(client, talk, interrupted):
                 self._history.append({"role": "user", "content": CORRECTION})

@@ -1,5 +1,5 @@
-# Public EspoCRM demo, English only. The demo logs in with one click, without a password.
+# Public EspoCRM demo. The demo logs in with one click, without a password.
 title = "Voice agent for EspoCRM"
-languages = ["en"]
+languages = ["en", "uk"]
 default_country_code = "+1"
 crm_url = "https://demo.us.espocrm.com/"

@@ -15,20 +15,29 @@ from typing import Any
 from .contacts import BadValue, phone_in_groups, similar_domain
 from .crm.base import FIELDS, CrmDriver, CrmError, Values
 from .rules import (
+    affirms,
     claims_saved,
     clean_value,
     ending_was_said,
+    has_digits,
     has_objection,
+    is_against,
     is_confirmation,
     same_value,
+    spelled,
 )
+
+QUIET_S = 0.9  # after a yes the user must be silent for this long
+TRANSCRIPT_LAG_S = 2.5  # words of a finished phrase come this late at most
+MAX_HOLD_S = 8
 
 Emit = Callable[..., Awaitable[None]]
 
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "open_contact_form",
-        "description": "Open an empty 'create contact' form. Call it before filling fields.",
+        "description": "Open an empty form for another contact after a saved one. For the first "
+        "contact it is not needed: set_field opens the form.",
         "parameters": {"type": "object", "properties": {}},
     },
     {
@@ -115,6 +124,8 @@ class ToolBox:
         self._asked_version: int | None = None  # version read back to the user
         self._snapshot: Values = {}
         self._question_heard = False  # the agent has spoken since request_confirmation
+        self._agent_said = ""  # what the agent has said since request_confirmation
+        self._objected = False
         self._button_yes = False
         self._duplicate_version: int | None = None
         self._utterance = ""
@@ -124,7 +135,10 @@ class ToolBox:
         self._words = 0  # pieces of the user's speech so far
         self._doubts: dict[tuple[str, str], int] = {}  # what the user was asked about, and when
         self._refused_phone: tuple[str, int] | None = None
+        self._more_digits = False
         self._failures: dict[str, int] = {}
+        self._since_refusal = ""
+        self.voice_at = float("-inf")  # when the microphone last heard speech
 
     # --- what the conversation layer reports ------------------------------------------
 
@@ -136,18 +150,22 @@ class ToolBox:
                 self._utterance += text
             return
         if not self._utterance_open:
+            if self._question_heard and is_against(self._utterance):
+                self._objected = True  # this new "okay" needs a new read-back
             self._utterance, self._utterance_open = "", True
             self._utterances += 1
             text = " " + text
         self._utterance += text
         self._words += 1
         self._utterance_at = time.monotonic()
-        if has_objection(self._utterance, self._shown()):
+        self._since_refusal = (self._since_refusal + text)[-1000:]
+        if has_objection(self._utterance, self._shown(), strict=True):
             self._button_yes = False  # "no, wait" after the button takes the yes back
         self._heard = (self._heard + text)[-4000:]
 
-    def agent_spoke(self) -> None:
+    def agent_spoke(self, text: str = "?") -> None:
         self._utterance_open = False
+        self._agent_said = (self._agent_said + text)[-2000:]
         if self._asked_version is not None and not self._question_heard:
             self._question_heard = True
             self._utterance = ""  # whatever was said before the question is not an answer
@@ -157,7 +175,17 @@ class ToolBox:
 
     def _agrees(self) -> bool:
         """Is the last thing the user said after the read-back a clear yes?"""
-        return self._question_heard and is_confirmation(self._utterance, self._shown())
+        return (
+            self._question_heard
+            and not self._objected
+            and self._was_read_back()
+            and is_confirmation(self._utterance, self._shown())
+        )
+
+    def _was_read_back(self) -> bool:
+        """ "One moment" is not a read-back: the name or a question must have been said."""
+        said = self._agent_said.lower()
+        return "?" in said or self.values["last_name"].lower() in said
 
     def button_confirm(self, version: object) -> bool:
         """The Confirm button is an explicit yes for the version the user saw on the page."""
@@ -171,10 +199,11 @@ class ToolBox:
     def withdraw(self) -> None:
         """The user is against saving: any earlier yes is void."""
         self._button_yes = False
+        self._objected = True
         self._utterance, self._utterance_open = "", False
 
     def false_claim(self, agent_text: str) -> bool:
-        if self.record_id or self.status in (Status.SAVED, Status.UNKNOWN):
+        if self.record_id:
             return False  # a record does exist, so speaking about it is not a lie
         return claims_saved(agent_text, self._saved_names)
 
@@ -258,6 +287,8 @@ class ToolBox:
         self._asked_version = None
         self._question_heard = False
         self._button_yes = False
+        self._objected = False
+        self._agent_said = ""
 
     async def _open_contact_form(self) -> dict[str, Any]:
         if self.status in (Status.EDITING, Status.CONFIRMING):
@@ -266,8 +297,33 @@ class ToolBox:
                 return {"ok": True, "note": "The form is already open.", "values": self.values}
             except CrmError:
                 pass  # the page has lost the form, open a new one
+        saved, unknown = self._saved_now(), self.status is Status.UNKNOWN
         await self._new_form()
-        return {"ok": True, "values": self.values}
+        result = {"ok": True, "values": self.values}
+        if saved:
+            result["note"] = (
+                f"{saved} IS already saved and stays in the CRM. This is a new, second contact. If "
+                "the user wanted to correct the saved one, first tell them plainly: it is saved "
+                "with the old data, you cannot edit it, you can only create another contact."
+            )
+        if unknown:
+            result["note"] = (
+                "The result of the previous save is unknown: that contact may already be in the "
+                "CRM. Tell the user so and do not enter the same contact again."
+            )
+        return result
+
+    def _saved_now(self) -> str:
+        if self.status is not Status.SAVED:
+            return ""
+        return " ".join(x for x in (self.values["first_name"], self.values["last_name"]) if x)
+
+    def _forget(self) -> None:
+        """What was said about the previous contact proves nothing about the next one."""
+        self._heard = self._since_refusal = ""
+        self._doubts.clear()
+        self._refused_phone = None
+        self._failures.clear()
 
     async def _new_form(self) -> None:
         await self.crm.open_form()
@@ -286,15 +342,18 @@ class ToolBox:
         if self.status is Status.SAVED:
             return _fail(
                 "already_saved",
-                "This contact is saved and cannot be edited here. For another contact call "
-                "open_contact_form.",
+                "This contact is already saved and cannot be edited here. If the user is correcting "
+                "it, say so plainly and offer to create another one. Then call open_contact_form.",
             )
         value, refusal = await self._check(field, value)
         if refusal:
             return self._refuse(field, refusal)
         self._failures.pop(field, None)
+        if field == "phone":
+            self._refused_phone = None
         if self.status is Status.IDLE:
             await self._new_form()
+        same = bool(value) and same_value(field, value, self.values[field])
         self._changed()
         self.status = Status.EDITING
         actual = await self.crm.set_field(field, value)
@@ -302,6 +361,12 @@ class ToolBox:
         if not same_value(field, value, actual):
             return _fail("mismatch", f"The form shows {actual!r} instead of {value!r}.")
         result = {"ok": True, "field": field, "form_shows": actual}
+        if same:
+            result["unchanged"] = (
+                "The form already had exactly this value, nothing was corrected. If the user said "
+                "it was wrong, say that you hear the same again, and offer to spell it letter by "
+                "letter or to type it in the text box."
+            )
         if empty := [f for f in FIELDS if not self.values[f]]:
             result["still_empty"] = empty
             result["next"] = (
@@ -316,15 +381,20 @@ class ToolBox:
             return value, _fail(
                 "not_heard",
                 "The user has not said a new number yet. Never complete a number yourself: say "
-                "what is wrong and ask for the whole number.",
+                "which digits you have and ask what comes next.",
             )
         try:
             value = clean_value(field, value, self.country_code)
         except BadValue as e:
             if not (e.possible and self._confirmed(e.details["problem"], e.possible)):
-                if field == "phone":
-                    self._refused_phone = (re.sub(r"\D", "", value), self._words)
                 extra = {}
+                if field == "phone":
+                    digits = re.sub(r"\D", "", value)
+                    old = self._refused_phone[0] if self._refused_phone else ""
+                    self._more_digits = bool(old) and digits != old and digits.startswith(old)
+                    self._refused_phone = (digits, self._words)
+                    self._since_refusal = ""
+                    extra["digits_so_far"] = digits
                 if e.possible:
                     extra["next"] = (
                         "If the user says that the number is right, call set_field with it again."
@@ -333,8 +403,17 @@ class ToolBox:
             value = e.possible
         except ValueError as e:
             return value, _fail("invalid", str(e))
+        if field.endswith("_name") and (refusal := self._misspelled(field, value)):
+            return value, refusal
         if field != "email" or not value:
             return value, None
+        if self._invented_domain(value):
+            return value, _fail(
+                "not_heard",
+                f"The user did not say {value.rsplit('@', 1)[-1]}. Do not join or drop parts: say "
+                "the parts you have and ask what comes next or which part is wrong.",
+                problem="email_ending",
+            )
         if not await self._heard_ending(value):
             return value, _fail(
                 "not_heard",
@@ -356,6 +435,31 @@ class ToolBox:
             )
         return value, None
 
+    def _misspelled(self, field: str, value: str) -> dict[str, Any] | None:
+        """Kowalski in the form, but the user has spelled K O W A L S K Y."""
+        word = spelled(self._heard, value)
+        if not word:
+            return None
+        asked = self._doubts.setdefault((field, word + "/" + value), self._utterances)
+        if self._utterances > asked:
+            return None  # asked about it already, and the user has answered
+        return _fail(
+            "check_spelling",
+            f"The user spelled {word}, not {value}. Call set_field with {word}. If you are not "
+            f"sure, ask which one is right.",
+            problem="spelling",
+            expected=word,
+        )
+
+    def _invented_domain(self, email: str) -> bool:
+        """After a refused email the model may glue the parts: harrison + example."""
+        name = email.rsplit("@", 1)[-1].split(".")[0]
+        if not self._failures.get("email") or re.search("[а-яіїєґ]", self._heard.lower()):
+            return False
+        heard = re.sub(r"[^a-z0-9]", "", self._heard.lower())
+        said = re.sub(r"[^a-z0-9]", "", name) in heard
+        return bool(heard) and not said and not self._confirmed("email", email)
+
     def _refuse(self, field: str, refusal: dict[str, Any]) -> dict[str, Any]:
         """The user wanted another value, so an earlier yes must not save the old one."""
         if self.status in (Status.EDITING, Status.CONFIRMING):
@@ -363,11 +467,14 @@ class ToolBox:
             self.status = Status.EDITING
         if old := self.values[field]:
             refusal["form_still_shows"] = old
+        if field == "phone" and self._more_digits:
+            self._more_digits = False  # the number is growing piece by piece, that is no failure
+            return refusal
         self._failures[field] = self._failures.get(field, 0) + 1
         if self._failures[field] >= 2:
             refusal["offer_typing"] = (
-                "This has failed more than once. Offer to type the value in the text box on the "
-                "page, or to leave this field empty."
+                "This has failed more than once. Say that the user can also type the value in the "
+                "text box on the page, or leave this field empty. You cannot type for them."
             )
         return refusal
 
@@ -380,13 +487,20 @@ class ToolBox:
         if old.endswith(new.lstrip("0")) or new.endswith(old.lstrip("0")):
             return True  # the same digits, for example with the country code
         deadline = time.monotonic() + self.transcript_wait_s
-        while self._words == words and time.monotonic() < deadline:
+        while time.monotonic() < deadline:
+            if self._words != words and has_digits(self._since_refusal):
+                return True
             await asyncio.sleep(0.05)
-        return self._words != words
+        return self._words != words and has_digits(self._since_refusal)
 
     def _answered(self, reason: str, value: str) -> bool:
         """Was the user asked about this very value, and have they answered since?"""
-        return self._utterances > self._doubts.get((reason, value), self._utterances)
+        if self._utterances <= self._doubts.get((reason, value), self._utterances):
+            return False
+        said = self._utterance.lower()
+        if reason == "domain":  # "no, it is gmial" or "yes"
+            return affirms(said) or value.split(".")[0] in said
+        return affirms(said) or (reason == "phone_code" and has_digits(said))
 
     def _confirmed(self, reason: str, value: str) -> bool:
         if self._answered(reason, value):
@@ -418,9 +532,13 @@ class ToolBox:
         self.values = await self.crm.read_form()
         if not self.values["last_name"]:
             return _fail("missing", "Last name is required. Ask the user for it.")
+        if refusal := self._misspelled("last_name", self.values["last_name"]):
+            return refusal
         self._asked_version = self.version
         self._snapshot = dict(self.values)
         self._question_heard = False
+        self._agent_said = ""
+        self._objected = False
         self._button_yes = False
         self.status = Status.CONFIRMING
         result = {"ok": True, "read_back": {k: v for k, v in self.values.items() if v}}
@@ -428,6 +546,10 @@ class ToolBox:
         result["last_name_spelled"] = ", ".join(self.values["last_name"].upper())
         if self.values["phone"]:
             result["phone_in_groups"] = phone_in_groups(self.values["phone"])
+        result["next"] = (
+            "Now say every value above aloud, with the last name spelled, and then ask whether to "
+            "save. Never ask without saying the values."
+        )
         if self._duplicate_version == self.version:
             result["warning"] = "A similar contact already exists. Ask if a second one is needed."
         return result
@@ -437,16 +559,26 @@ class ToolBox:
             return True
         deadline = time.monotonic() + self.transcript_wait_s
         # "Yes" may be the beginning of "yes, but...", so wait until the words stop coming. A yes
-        # that came at the last moment gets this time too, within a fixed limit.
+        # that came at the last moment gets this time too, within a fixed limit. The words come
+        # only after the phrase has ended, so speech in the microphone is waited for as well.
         limit = deadline + max(self.transcript_wait_s, 2 * self.transcript_settle_s)
-        while (now := time.monotonic()) < limit:  # the transcript may lag behind the tool call
-            if self._agrees():
+        hard_limit = time.monotonic() + MAX_HOLD_S
+        while (now := time.monotonic()) < (hard_limit if self._still_talking(now) else limit):
+            if self._still_talking(now):
+                limit = max(limit, now + 2 * self.transcript_settle_s + 0.2)
+            elif self._agrees():
                 if now - self._utterance_at >= self.transcript_settle_s:
                     return True
             elif now >= deadline:
                 return False
             await asyncio.sleep(0.05)
         return False
+
+    def _still_talking(self, now: float) -> bool:
+        """Is the user speaking, or have they said something that is not in the transcript yet?"""
+        silence = now - self.voice_at
+        unheard = self.voice_at > self._utterance_at + 0.3
+        return silence < QUIET_S or (unheard and silence < TRANSCRIPT_LAG_S)
 
     async def _save_contact(self) -> dict[str, Any]:
         if self.status is Status.SAVED:
@@ -463,7 +595,12 @@ class ToolBox:
         version = self.version
         if not await self._user_agreed():
             return _fail(
-                "not_confirmed", "NOT saved. There was no clear yes. Ask the user: yes or no?"
+                "not_confirmed",
+                "NOT saved. The user has objected. Ask what to change, then call "
+                "request_confirmation and read the values back again."
+                if self._objected or is_against(self._utterance)
+                else "NOT saved. There was no clear yes to a read-back. Say the values if you have "
+                "not, and ask the user: yes or no?",
             )
         shown = await self.crm.read_form()
         if version != self.version or shown != self._snapshot:
@@ -494,6 +631,7 @@ class ToolBox:
             self._changed()
             self.status = Status.EDITING
             return _fail("rejected", "NOT saved. The CRM rejected it.", messages=outcome.messages)
+        self._forget()  # everything from here on is about another contact
         if outcome.status == "unknown" or not outcome.record_id:
             self.status = Status.UNKNOWN
             return _fail(
@@ -536,6 +674,7 @@ class ToolBox:
         if self.status is Status.IDLE:
             return {"ok": True, "status": "there was no open form, nothing was saved"}
         await self.crm.discard()
+        self._forget()
         self.values = dict.fromkeys(FIELDS, "")
         self._duplicate_version = None
         self._changed()

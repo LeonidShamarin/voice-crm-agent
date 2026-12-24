@@ -10,14 +10,17 @@ import re
 import phonenumbers
 from phonenumbers.phonemetadata import PhoneMetadata
 
-ADVICE = (
-    " The field was not changed. Tell the user exactly this and ask for the whole {what} again."
-)
+ADVICE = {
+    "address": " The field was not changed. Tell the user exactly this and ask for the address again.",
+    "number": " The field was not changed. Say the digits you have, say what is wrong, and let the "
+    "user go on from there or correct one part. Then call set_field with the whole number.",
+}
+SAID_WITHOUT_PLUS = ("380",)  # "three eight zero, sixty seven..." is a Ukrainian number
 
 
 class BadValue(ValueError):
     def __init__(self, what: str, text: str, problem: str, **details: object):
-        super().__init__(text + ADVICE.format(what=what))
+        super().__init__(text + ADVICE[what])
         self.details = {"problem": problem, **details}
         # A value that is unusual but possible: accepted if the user says that it is right.
         self.possible = ""
@@ -51,16 +54,26 @@ def clean_phone(value: str, country_code: str = "") -> str:
     if digits.startswith("00"):
         value, digits = "+" + digits[2:], digits[2:]
     region = None
+    value = re.sub(r"[()\s]", "", value)
+    if digits.startswith(SAID_WITHOUT_PLUS):  # an American 380... number needs its +1
+        value = "+" + digits
     if not value.startswith("+"):
         if not country_code:
             # Without it the CRM silently assumes the country of the previous number.
             raise BadValue(
                 "number",
-                "There is no + with the country code. If the user has said the code, send the "
-                "number again with +. Otherwise ask which country it is.",
+                "There is no + with the country code. If the user has said the code or the country, "
+                "send the number again with + and the code. Otherwise ask which country it is.",
                 "phone_country",
             )
         region = phonenumbers.region_code_for_country_code(int(country_code.lstrip("+")))
+    if country_code == "+1" and region and digits.startswith("0"):
+        raise BadValue(
+            "number",
+            "American numbers do not begin with 0, so it is a number of another country. Ask which "
+            "one, then send the number with + and the code of that country.",
+            "phone_country",
+        )
     try:
         number = phonenumbers.parse(digits if region else "+" + digits, region)
     except phonenumbers.NumberParseException as e:
@@ -89,7 +102,10 @@ def clean_phone(value: str, country_code: str = "") -> str:
         got, expected, shown_prefix, where = shown
         many = "Too few" if said < min(mobile) else "Too many" if said > max(mobile) else "Wrong"
         text = f"{many} digits: {where} there must be {expected} digits, but there are {got}."
+        if region and said > max(mobile):
+            text += " If it is a number of another country, ask which one and send it with +."
         details = {"prefix": shown_prefix, "expected": expected, "got": got}
+        details["unfinished"] = said < min(mobile)
         error = BadValue("number", text, "phone_length", **details)
         if said in possible:
             error.possible = _e164(number)
@@ -146,8 +162,11 @@ def similar_domain(email: str) -> str:
 
 def clean_email(value: str) -> str:
     value = value.lower()
-    if "@" not in value:  # the model has written the words as they were said
-        value = re.sub(r"\s+at\s+", "@", re.sub(r"\s+dot\s+", ".", value))
+    # The model sometimes writes the words as they were said.
+    value = re.sub(r"\s+dot\s+", ".", value)
+    value = re.sub(r"\s+underscore\s+", "_", re.sub(r"\s+(?:dash|hyphen)\s+", "-", value))
+    if "@" not in value:
+        value = re.sub(r"\s+at\s+", "@", value)
     value = re.sub(r"\s+", "", value)
     name, at, domain = value.partition("@")
     ending = domain.rsplit(".", 1)[-1]

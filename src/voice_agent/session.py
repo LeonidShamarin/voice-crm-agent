@@ -122,7 +122,8 @@ def handle_client(message: dict, talk: Conversation, toolbox: ToolBox) -> bool:
             talk.push("note", "[The user pressed the Confirm button: yes, save it now.]")
     elif kind == "cancel":
         toolbox.withdraw()
-        talk.push("text", "No, do not save. Cancel this contact.")
+        no = {"uk": "Ні, не зберігай. Скасуй цей контакт."}
+        talk.push("text", no.get(talk.language, "No, do not save. Cancel this contact."))
     elif kind == "mic_off":
         talk.push("audio_end", None)
     elif kind == "stop":

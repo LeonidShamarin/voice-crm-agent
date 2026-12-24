@@ -2,8 +2,9 @@ const $ = (id) => document.getElementById(id);
 
 const T = {
   en: {
-    start: "Start", stop: "Finish", mic: "Microphone", code: "Access code", state: "Contact",
-    confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction",
+    start: "Start", stop: "Finish", micOn: "Microphone on", micOff: "Microphone off", code: "Access code", state: "Contact",
+    confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction", noCode: "Enter the access code.", cleared: "Cleared", login: "If a login page opens, just press the login button.",
+    hint: "Say: \"Add Anna Koval, anna at example dot com\". Then try to interrupt: \"Wait, the last name is Parker\".",
     intro: "Press Start and say who to add, for example: \"Add Anna Koval, anna at example dot com\". You can interrupt at any moment. Use made-up data only. Headphones are recommended.",
     status: { idle: "No form open", editing: "Not saved", confirming: "Waiting for your yes", saving: "Saving...", saved: "Saved and checked", unknown: "Result not confirmed" },
     fields: { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone" },
@@ -14,9 +15,9 @@ const T = {
     failed: "Not done",
     problem: {
       phone_characters: () => "only digits are possible", phone_country: () => "check the country code",
-      phone_length: (r) => r.expected ? `${r.prefix ? `after ${r.prefix} ` : ""}there must be ${r.expected} digits, not ${r.got}` : "too few digits",
+      phone_length: (r) => r.unfinished ? `${r.digits_so_far}… ${r.got} of ${r.expected} digits${r.prefix ? ` after ${r.prefix}` : ""}` : r.expected ? `${r.prefix ? `after ${r.prefix} ` : ""}there must be ${r.expected} digits, not ${r.got}` : "too few digits",
       phone_code: (r) => `${r.prefix} has no numbers that begin like this`,
-      email_at: () => "there must be one @ sign", email_name: () => "the part before @ is missing", email_domain: () => "the part after @ is missing",
+      spelling: (r) => `spelled: ${r.expected}`, email_at: () => "there must be one @ sign", email_name: () => "the part before @ is missing", email_domain: () => "the part after @ is missing",
       email_ending: () => "check the ending, for example .com", email_dot: () => "a dot is in the wrong place",
       email_characters: () => "Latin letters, digits and . _ - only", email_domain_typo: (r) => `is it ${r.expected}?`,
     },
@@ -24,8 +25,9 @@ const T = {
     notSaved: "The contact was not saved.", open: "Open in CRM", unsure: "It is not known whether the contact was saved: check the CRM.", finishing: "Finishing...",
   },
   uk: {
-    start: "Почати", stop: "Завершити", mic: "Мікрофон", code: "Код доступу", state: "Контакт",
-    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Напишіть повідомлення або виправлення",
+    start: "Почати", stop: "Завершити", micOn: "Мікрофон увімкнено", micOff: "Мікрофон вимкнено", code: "Код доступу", state: "Контакт",
+    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Повідомлення або виправлення", noCode: "Введіть код доступу.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
+    hint: "Скажіть: \"Додай Анну Коваль, anna на example крапка com\". Потім спробуйте перебити: \"Стій, прізвище Шевченко\".",
     intro: "Натисніть \"Почати\" і скажіть, кого додати, наприклад: \"Додай Анну Коваль, anna на example крапка com\". Перебивати можна будь-коли. Використовуйте лише вигадані дані. Краще в навушниках.",
     status: { idle: "Форму не відкрито", editing: "Не збережено", confirming: "Чекає на ваше \"так\"", saving: "Зберігаю...", saved: "Збережено і перевірено", unknown: "Результат не підтверджено" },
     fields: { first_name: "Ім'я", last_name: "Прізвище", email: "Email", phone: "Телефон" },
@@ -36,9 +38,9 @@ const T = {
     failed: "Не виконано",
     problem: {
       phone_characters: () => "можливі лише цифри", phone_country: () => "перевірте код країни",
-      phone_length: (r) => r.expected ? `${r.prefix ? `після ${r.prefix} ` : ""}має бути цифр: ${String(r.expected).replace("from", "від").replace("to", "до").replaceAll("or", "або")}, а не ${r.got}` : "замало цифр",
+      phone_length: (r) => r.unfinished ? `${r.digits_so_far}… цифр${r.prefix ? ` після ${r.prefix}` : ""}: ${r.got} із ${String(r.expected).replaceAll("or", "або").replace("from", "від").replace("to", "до")}` : r.expected ? `${r.prefix ? `після ${r.prefix} ` : ""}має бути цифр: ${String(r.expected).replace("from", "від").replace("to", "до").replaceAll("or", "або")}, а не ${r.got}` : "замало цифр",
       phone_code: (r) => `у ${r.prefix} немає номерів із таким початком`,
-      email_at: () => "має бути один знак @", email_name: () => "немає частини перед @", email_domain: () => "немає частини після @",
+      spelling: (r) => `по літерах: ${r.expected}`, email_at: () => "має бути один знак @", email_name: () => "немає частини перед @", email_domain: () => "немає частини після @",
       email_ending: () => "перевірте закінчення, наприклад .com", email_dot: () => "крапка не на своєму місці",
       email_characters: () => "лише латинські літери, цифри та . _ -", email_domain_typo: (r) => `це ${r.expected}?`,
     },
@@ -48,6 +50,7 @@ const T = {
 };
 
 let t = T.en, ws = null, ended = false, status = "idle", version = 0, session = 0, micStarting = false;
+let startedAt = -1e4, codeFromLink = false;
 let crmUrl = "", problems = {}, shown = {};
 let ctx = null, micStream = null, micNode = null, micOn = false;
 let turn = 0, nextTime = 0, playing = new Set(), frameUrl = null, bubble = null;
@@ -55,11 +58,17 @@ let turn = 0, nextTime = 0, playing = new Set(), frameUrl = null, bubble = null;
 function labels() {
   t = T[$("language").value] || T.en;
   document.documentElement.lang = $("language").value || "en";
-  for (const id of ["start", "stop", "mic", "confirm", "cancel", "send"]) $(id).textContent = t[id];
+  for (const id of ["start", "stop", "confirm", "cancel", "send", "hint"]) $(id).textContent = t[id];
+  showMic(); $("recordHint").textContent = t.login; $("notice").textContent = "";
   $("code").placeholder = t.code; $("code").setAttribute("aria-label", t.code);
   $("text").placeholder = t.text; $("text").setAttribute("aria-label", t.text);
   $("stateLabel").textContent = t.state; $("placeholder").textContent = t.intro;
-  showState({ status, values: {} });
+  problems = {};
+  showState(shown.values ? shown : { status, values: {} });
+}
+
+function showMic() {
+  $("mic").setAttribute("aria-pressed", micOn); $("mic").textContent = micOn ? t.micOn : t.micOff;
 }
 
 // Checking the saved record takes a few seconds, so a soft sound tells that the yes was heard.
@@ -78,14 +87,14 @@ function showState(m) {
   $("state").textContent = t.status[status]; $("state").dataset.status = status;
   $("decision").hidden = status !== "confirming";
   const known = /^https?:\/\//.test(crmUrl) && /^\w+$/.test(m.record_id || "");
-  $("record").hidden = !known; $("record").textContent = t.open;
+  $("record").hidden = $("recordHint").hidden = !known; $("record").textContent = t.open;
   if (known) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact/view/${m.record_id}`;
   $("values").replaceChildren(...Object.entries(t.fields).flatMap(([k, label]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
     dt.textContent = label; dd.textContent = m.values[k] || "";
     if (problems[k]) {
       const why = document.createElement("span");
-      why.className = "problem"; why.textContent = problems[k]; dd.append(why);
+      why.className = problems[k].unfinished ? "problem unfinished" : "problem"; why.textContent = problems[k].text; dd.append(why);
     }
     return [dt, dd];
   }));
@@ -140,12 +149,13 @@ function onMessage(m) {
     const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : "";
     const why = ok ? "" : t.problem[m.result.problem]?.(m.result);
     if (m.name === "set_field" && m.args.field) {
-      if (why) problems[m.args.field] = why; else if (ok) delete problems[m.args.field];
+      if (why) problems[m.args.field] = { text: why, unfinished: m.result.unfinished }; else if (ok) delete problems[m.args.field];
       if (shown.values) showState(shown);
     }
     if (m.result.offer_typing) $("text").focus();
     const time = m.ms >= 100 ? ` · ${(m.ms / 1000).toFixed(1)} s` : "";
-    line(ok ? "step" : "step bad", ok ? `✓ ${t.tools[m.name] || m.name}${value}${time}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${t.tools[m.name] || m.name}${value}`);
+    const done = m.name === "set_field" && ok && !m.args.value ? `${t.cleared}: ${t.fields[m.args.field] || ""}` : `${t.tools[m.name] || m.name}${value}`;
+    line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${t.tools[m.name] || m.name}${value}`);
     bubble = null;
   }
   else if (m.type === "say") {
@@ -180,7 +190,7 @@ async function startMic() {
     micOn = true;
   } catch { if (mine === session && !ended) { $("notice").textContent = t.noMic; stopMic(); } }
   finally { if (mine === session) micStarting = false; }
-  $("mic").setAttribute("aria-pressed", micOn);
+  showMic();
 }
 
 function stopMic() {
@@ -188,12 +198,13 @@ function stopMic() {
   micOn = false;
   micStream?.getTracks().forEach((x) => x.stop());
   micNode?.disconnect(); micStream = micNode = null;
-  $("mic").setAttribute("aria-pressed", false);
+  showMic();
 }
 
 function live(on) {
   $("start").hidden = on; $("mic").hidden = $("stop").hidden = !on;
-  $("language").disabled = $("code").disabled = on;
+  $("language").hidden = on; $("hint").hidden = !on;
+  $("code").hidden = on || !config.code_required || codeFromLink;
   $("text").disabled = $("send").disabled = !on;
   $("stop").disabled = false;
 }
@@ -204,28 +215,38 @@ function finish(reason) {
   // After a lost connection a save may still be running on the server.
   const unsure = ["saving", "unknown"].includes(status) || (reason === "lost" && status === "confirming");
   const tail = unsure ? ` ${t.unsure}` : ["editing", "confirming"].includes(status) ? ` ${t.notSaved}` : "";
+  if (reason === "bad_code") { codeFromLink = false; sessionStorage.removeItem("code"); }
   $("notice").textContent = (t.ended[reason] || t.ended.error) + tail;
   $("decision").hidden = true;
+  $("placeholder").textContent = t.intro;
   stopMic(); stopSound(); live(false);
+  $("notice").classList.toggle("bad", reason !== "stopped");
+  if (reason === "bad_code") $("code").select(); else $("start").focus();
   ws?.close(); ws = null;
   ctx?.close(); ctx = null;
 }
 
 $("start").onclick = async () => {
+  $("notice").classList.remove("bad"); $("notice").textContent = "";
+  if (config.code_required && !$("code").value.trim()) {
+    $("notice").textContent = t.noCode; $("notice").classList.add("bad"); return $("code").focus();
+  }
   const mine = ++session;
+  startedAt = performance.now();
   ended = false; micStarting = false; turn = 0; bubble = null;
-  $("chat").replaceChildren(); showState({ status: "idle", values: {} });
-  live(true);
+  $("chat").replaceChildren(); $("frame").hidden = true; $("placeholder").hidden = false; $("placeholder").textContent = t.opening_crm; showState({ status: "idle", values: {} });
+  live(true); $("stop").focus();
   ctx = new AudioContext(); // must be created by a click, otherwise the browser mutes it
   try { await ctx.audioWorklet.addModule("/static/mic-worklet.js"); } catch { /* text still works */ }
   if (ended || mine !== session) return;
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws = socket; socket.binaryType = "arraybuffer";
-  socket.onopen = () => send({ type: "start", language: $("language").value, code: $("code").value });
+  socket.onopen = () => send({ type: "start", language: $("language").value, code: $("code").value.trim() });
   socket.onmessage = (e) => { if (ws !== socket) return; typeof e.data === "string" ? onMessage(JSON.parse(e.data)) : onBinary(e.data); };
   socket.onclose = () => { if (ws === socket) finish("lost"); };
 };
 $("stop").onclick = () => {
+  if (performance.now() - startedAt < 900) return; // the second half of a double click on Start
   if (ws?.readyState !== 1) return finish("stopped");
   // The server answers after a running save has finished, so the last status is the true one.
   stopMic(); stopSound(); $("decision").hidden = true; $("stop").disabled = true;
@@ -243,14 +264,21 @@ $("form").onsubmit = (e) => {
   if (text) { stopSound(); send({ type: "text", text }); $("text").value = ""; }
 };
 $("language").onchange = labels;
+$("code").onkeydown = (e) => { if (e.key === "Enter") $("start").click(); };
 
 const config = await (await fetch("/config")).json();
 document.title = $("title").textContent = config.title;
 $("language").replaceChildren(...config.languages.map((l) => new Option({ en: "English", uk: "Українська" }[l], l)));
 const own = navigator.language.slice(0, 2);
 if (config.languages.includes(own)) $("language").value = own;
-$("code").hidden = !config.code_required;
-labels(); live(false);
 // A link like https://demo.example/#code=abc fills the access code and is not sent to the server.
-const linked = new URLSearchParams(location.hash.slice(1)).get("code");
-if (linked) { $("code").value = linked; history.replaceState(null, "", location.pathname); }
+// It is remembered for this tab only, so a reload does not lose it.
+function takeCode() {
+  const linked = new URLSearchParams(location.hash.slice(1)).get("code");
+  if (linked) { sessionStorage.setItem("code", linked); history.replaceState(null, "", location.pathname); }
+  const known = sessionStorage.getItem("code");
+  if (known) { $("code").value = known; codeFromLink = true; }
+}
+takeCode();
+labels(); live(false);
+window.onhashchange = () => { takeCode(); if (!ws) live(false); };

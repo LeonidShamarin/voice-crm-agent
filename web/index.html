@@ -12,7 +12,7 @@
   <h1 id="title">Voice CRM Agent</h1>
   <div class="controls">
     <select id="language" aria-label="Language"></select>
-    <input id="code" type="password" autocomplete="off" hidden>
+    <input id="code" type="password" autocomplete="off" enterkeyhint="go" hidden>
     <button id="start" class="primary"></button>
     <button id="mic" hidden aria-pressed="false"></button>
     <button id="stop" hidden></button>
@@ -29,11 +29,13 @@
       <div class="row"><span id="stateLabel"></span><strong id="state" data-status="idle"></strong></div>
       <dl id="values"></dl>
       <a id="record" target="_blank" rel="noopener noreferrer" hidden></a>
+      <small id="recordHint" hidden></small>
       <div id="decision" hidden>
         <button id="confirm" class="primary"></button>
         <button id="cancel"></button>
       </div>
     </div>
+    <p id="hint" class="card" hidden></p>
     <div id="chat" class="card" aria-live="polite"></div>
     <form id="form">
       <input id="text" maxlength="500" autocomplete="off" disabled>

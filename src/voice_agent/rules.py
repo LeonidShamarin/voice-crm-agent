@@ -1,15 +1,16 @@
 """Deterministic language rules. The model proposes, this code decides."""
 
+import difflib
 import re
 
 from .contacts import clean_email, clean_phone
 
 _YES = {
     "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "correct", "confirm", "confirmed", "save",
-    "absolutely", "definitely", "perfect", "exactly", "alright", "fine", "create",
+    "absolutely", "mhm", "definitely", "perfect", "exactly", "alright", "fine", "create",
     "так", "ага", "угу", "добре", "гаразд", "зберігай", "зберігайте", "збережи", "збережіть",
     "зберегти", "зберігати", "зберігаємо", "записуй", "записуйте", "підтверджую", "правильно",
-    "вірно", "окей", "точно", "звісно", "звичайно", "давай", "давайте",
+    "вірно", "ок", "да", "окей", "згоден", "згодна", "згода", "agree", "agreed", "точно", "звісно", "звичайно", "давай", "давайте",
 }  # fmt: skip
 _YES_PHRASE = re.compile(
     r"\b(?:go ahead|go for it|(?:that's|that is) right|do it|of course|(?:looks|sounds|all|that's|it's) good|все так)\b"
@@ -20,14 +21,32 @@ _FILLER = {
     "the", "contact", "record", "data", "details", "now", "and", "i", "i'm", "we", "let's", "great",
     "good", "looks", "sounds", "everything", "go", "ahead", "for", "uh", "um", "oh", "ah", "do",
     "of", "course", "well", "so", "just", "can", "very", "much", "him", "her", "them", "add",
-    "want", "would", "like", "to", "right",
+    "want", "would", "like", "to", "hmm", "mm", "huh", "me", "саме",
     "його", "її", "це", "цей", "все", "усе", "будь", "ласка", "дякую", "контакт", "запис", "дані",
-    "правильні", "і", "й", "та", "можна", "можеш", "можете", "зараз", "я", "ну", "чудово", "супер",
-    "додай", "додайте", "додавай", "створюй", "створюйте", "створи", "створіть",
+    "правильні", "і", "й", "та", "можна", "можеш", "можете", "я", "ну", "чудово", "супер",
+    "ем", "гм", "добрий", "додай", "додайте", "додавай", "створюй", "створюйте", "створи", "створіть",
 }  # fmt: skip
 _NEGATION = {"no", "not", "don't", "never", "ні", "не", "нет"}
 _QUESTION = re.compile(r"(?:is|are|do (?:you|i|we)|does|can|could|should|shall|will|did|чи)\b")
-_UNFINISHED = {"and", "but", "or", "і", "й", "та", "але", "або"}
+_UNFINISHED = {
+    "and", "but", "or", "so", "add", "to", "the", "i", "i'm", "we", "let's", "would", "like", "want",
+    "that's", "it's", "can", "just", "for", "very", "і", "й", "та", "але", "або", "я", "ну", "це",
+}  # fmt: skip
+# "Yes, the number is correct" is a yes. "Yes, the number..." is the beginning of a correction.
+_FIELD_WORDS = {
+    "name", "names", "last", "first", "surname", "email", "mail", "address", "phone", "number",
+    "номер", "телефон", "телефону", "пошта", "адреса", "імейл", "прізвище", "ім'я",
+}  # fmt: skip
+_PLAIN_YES = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "так", "ага", "угу", "ок", "добре"}
+_RIGHT = {"right", "correct", "good", "fine", "правильно", "правильний", "правильна", "правильне",
+          "вірно", "вірний", "вірна", "вірне", "вірні", "правильні"}  # fmt: skip
+# "I'm fine, thanks", "correct it", "okay, is everything correct", "yes, that is", "okay, can you"
+_NOT_A_YES = re.compile(
+    r"\b(?:i'm|i am|we're) (?:fine|good|ok|okay)\b"
+    r"|\bcorrect (?:it|the|this|that|him|her|them|contact|record|data|details|name|email|phone)\b"
+    r"|\b(?:is|are) (?:everything|it|that|this|the|all)\b|\bcan you$|\bnow$(?<!save now)(?<!it now)"
+    r"|^(?:please )?correct please$|^please correct$|\bthat is$"
+)
 
 
 def _words(text: str) -> list[str]:
@@ -35,13 +54,51 @@ def _words(text: str) -> list[str]:
     return re.findall(r"[^\W_](?:[^\W_]|')*", text)
 
 
-def has_objection(text: str, known: str = "") -> bool:
+def has_objection(text: str, known: str = "", strict: bool = False) -> bool:
     """Is there any word that does not belong to a plain yes?
 
     `known` holds the values on the screen: "yes, save Anna Koval" is still a plain yes.
+    `strict` also counts "the last name...": it may be the beginning of a correction.
     """
-    allowed = _YES | _FILLER | (set(_words(known)) - _NEGATION)
+    allowed = (
+        _YES
+        | _FILLER
+        | (set() if strict else _FIELD_WORDS)
+        | _RIGHT
+        | (set(_words(known)) - _NEGATION)
+    )
     return any(w not in allowed for w in _words(text))
+
+
+_AGAINST = {"no", "nope", "not", "don't", "never", "wait", "stop", "wrong", "cancel",
+            "ні", "не", "стій", "стоп", "зачекай", "зачекайте", "почекай", "почекайте",
+            "неправильно", "невірно", "скасуй", "скасуйте"}  # fmt: skip
+
+
+def is_against(text: str) -> bool:
+    """After "no, that is wrong" a later "okay" is not a yes to the same read-back."""
+    words = set(_words(text))
+    if "?" in text:  # "wait, what is the phone for?" is only a question
+        words -= {"wait", "stop", "зачекай", "зачекайте", "почекай", "почекайте", "стій"}
+    return bool(_AGAINST & words)
+
+
+_AFFIRM = _PLAIN_YES | _RIGHT | {"exactly", "точно", "саме"}
+_DIGITS = re.compile(
+    r"\d|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|double|triple|\w+teen|"
+    r"twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b"
+    r"|(?<!\w)(?:нуль|один|одна|два|дві|три|чотири|п'ять|шість|сім|вісім|дев'ять|десять|сто|двісті|"
+    r"сорок|\w+надцять|\w+дцять|\w+десят|дев'яносто|\w+ста|\w+сот)(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def affirms(text: str) -> bool:
+    return bool(_AFFIRM & set(_words(text)))
+
+
+def has_digits(text: str) -> bool:
+    return bool(_DIGITS.search(text.replace("’", "'").replace("ʼ", "'")))
 
 
 def is_confirmation(text: str, known: str = "") -> bool:
@@ -53,13 +110,40 @@ def is_confirmation(text: str, known: str = "") -> bool:
     # A question, or an echo of the agent's own "please confirm".
     if "?" in text or _QUESTION.match(plain) or plain.startswith("please confirm"):
         return False
+    if _NOT_A_YES.search(plain):
+        return False
+    if _FIELD_WORDS & set(words):
+        return words[0] in _PLAIN_YES and words[-1] in _RIGHT
+    if plain in ("uh huh", "mm hmm", "mm hm"):
+        return True
     return any(w in _YES for w in words) or bool(_YES_PHRASE.search(plain))
 
 
+def spelled(text: str, value: str) -> str:
+    """The word the user spelled letter by letter, if it is almost `value` but not quite."""
+    value = value.lower()
+    for run in reversed(re.findall(r"(?<!\w)(?:[^\W\d_][\s,.\-]+){2,}[^\W\d_](?!\w)", text)):
+        word = "".join(re.findall(r"[^\W\d_]", run)).lower()
+        if value and value in word:
+            return ""
+        if difflib.SequenceMatcher(None, word, value).ratio() >= 0.6:
+            return word.capitalize()
+    return ""
+
+
+# "The phone number is saved" is about one field of the form, not about the contact.
+_ONE_FIELD = re.compile(
+    r"\b(?:number|phone|email|address|name|surname)\b|(?<!\w)(?:номер|телефон|пошт|адрес|ім.я|прізвищ)",
+    re.IGNORECASE,
+)
+_CONTACT = re.compile(r"\b(?:contact|record)|(?<!\w)(?:контакт|запис)", re.IGNORECASE)
 _CLAIM = re.compile(
     r"\b(?:(?:is|was|been|it's|have|has|i've|successfully|now)\s+(?:\w+\s+){0,2}?"
-    r"(?:saved|created|stored)|(?:saved|created) (?:the|your|a) (?:\w+\s+)?contact|all saved)\b"
-    r"|(?<!\w)(?:збережено|створено|збережений|створений|зберіг|зберегла|створив|створила)(?!\w)",
+    r"(?:saved|created|stored)|contact (?:is|was|has been) (?:now )?added|(?:saved|created) (?:the|your|a) (?:\w+\s+)?contact|all saved)\b"
+    r"|^saved(?=[.!]|$)|\bcontact saved\b|\bi (?:just |have |'ve )?(?:saved|added) (?:it|him|her|the contact|your contact)\b"
+    r"|\bi've (?:just )?(?:saved|added) (?:it|him|her|the contact|your contact)\b"
+    r"|\badded (?:\w+ ){1,3}to (?:the |your )?(?:crm|contacts)\b"
+    r"|(?<!\w)(?:контакт (?:успішно |вже )?додано|збережено|створено|збережений|створений|зберіг|зберегла|створив|створила)(?!\w)",
     re.IGNORECASE,
 )
 _NOT_A_CLAIM = re.compile(
@@ -78,11 +162,13 @@ def claims_saved(text: str, earlier: tuple[str, ...] = ()) -> bool:
     `earlier` holds the surnames saved before in this session: speaking about them is fine.
     """
     for sentence in re.split(r"(?<=[.!?])\s+", text.replace("’", "'")):
-        if sentence.rstrip().endswith("?"):
-            continue
+        if sentence.rstrip().endswith("?"):  # "It is saved, shall we go on?" is still a claim
+            sentence = sentence.rpartition(",")[0]
         if earlier and (
             _EARLIER.search(sentence) or set(_words(" ".join(earlier))) & set(_words(sentence))
         ):
+            continue
+        if _ONE_FIELD.search(sentence) and not _CONTACT.search(sentence):
             continue
         if _CLAIM.search(sentence) and not _NOT_A_CLAIM.search(sentence):
             return True
@@ -123,7 +209,7 @@ def ending_was_said(email: str, heard: str) -> bool:
     heard = heard.lower()
     letters = r"\W*".join(map(re.escape, ending))  # "com", "c o m", "c.o.m."
     return bool(re.search(rf"(?<![^\W_]){letters}(?![^\W_])", heard)) or any(
-        x in heard for x in _ENDINGS.get(ending, ())
+        re.search(rf"(?<!\w){x}(?!\w)", heard) for x in _ENDINGS.get(ending, ())
     )
 
 
