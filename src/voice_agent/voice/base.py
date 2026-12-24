@@ -14,6 +14,7 @@ MAX_CORRECTIONS = 3
 MAX_AUDIO = 400  # 16 s in 40 ms chunks
 MAX_NOTES = 50
 MIN_SPEECH = 250  # loudness (RMS) of quiet speech
+MIN_FLOOR = 60  # after digital silence steady noise must not count as speech for a minute
 
 
 class ProviderUnavailable(RuntimeError):
@@ -76,7 +77,7 @@ class Conversation:
             self._floor = min(self._floor * 1.01, 3000)  # steady noise stops counting as speech
         else:
             self._loud = 0
-            self._floor += 0.05 * (level - self._floor)
+            self._floor = max(MIN_FLOOR, self._floor + 0.05 * (level - self._floor))
         if self._loud >= 3:  # shorter sounds are clicks
             self.toolbox.voice_at = time.monotonic()
 

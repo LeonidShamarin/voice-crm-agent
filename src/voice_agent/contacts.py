@@ -168,6 +168,8 @@ def clean_email(value: str) -> str:
     value = re.sub(r"\s+underscore\s+", "_", re.sub(r"\s+(?:dash|hyphen)\s+", "-", value))
     if "@" not in value:
         value = re.sub(r"\s+at\s+", "@", value)
+    if "@" not in value:
+        value = re.sub(r"\s*(?:равлик|собачка|собака)\s*", "@", value, count=1)
     value = re.sub(r"\s+", "", value)
     name, at, domain = value.partition("@")
     ending = domain.rsplit(".", 1)[-1]
@@ -207,4 +209,13 @@ def clean_email(value: str) -> str:
     for wrong, text, problem in checks:
         if wrong:
             raise BadValue("address", text, problem)
+    if re.search(r"ravl[iy]k|sobach?k?a", domain):
+        error = BadValue(
+            "address",
+            "The words равлик and собака mean the @ sign, they are not a part of the address. "
+            "Put @ there and use only the domain that was said after it.",
+            "email_at",
+        )
+        error.possible = value
+        raise error
     return value

@@ -16,7 +16,7 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / ".artifacts"
-CACHE, MODELS = ROOT / "speech", ROOT / "voices"
+CACHE, MODELS = ROOT / "speech", Path(os.environ.get("VOICE_MODELS", ROOT / "voices"))
 L2, UK, GB = "en_US-l2arctic-medium", "uk_UA-ukrainian_tts-medium", "en_GB-vctk-medium"
 # People for whom English is a second language, and two native speakers.
 MIXED = {

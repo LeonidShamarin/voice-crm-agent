@@ -438,7 +438,7 @@ async def short_phone_uk(s: Sim):
     )
     assert refused(s, "phone_length"), "a short number was not refused"
     said = s.agent_text.lower().replace("’", "'")
-    assert re.search(r"9|дев'ят|8|вісім|10|десят", said), f"not explained: {said}"
+    assert re.search(r"9|дев'ят|8|вісім|10|десят|бракує", said), f"not explained: {said}"
     await s.say("Вибач. Нуль шість сім, один два три, чотири п'ять, шість сім.")
     await s.finish(
         {"first_name": "Олена", "last_name": "Коваленко"}, yes=YES_UK, nothing="Ні, це все."

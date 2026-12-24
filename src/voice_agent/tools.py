@@ -31,9 +31,10 @@ from .rules import (
     spelled,
 )
 
-QUIET_S = 0.9  # after a yes the user must be silent for this long
+QUIET_S = 1.2  # after a yes the user must be silent for this long
 TRANSCRIPT_LAG_S = 2.5  # words of a finished phrase come this late at most
 MAX_HOLD_S = 8
+MAX_SPELLED_AGAIN = 3  # the recognition may lose a letter every time
 
 Emit = Callable[..., Awaitable[None]]
 
@@ -143,6 +144,7 @@ class ToolBox:
         self._email_piece = ""  # the last incomplete email
         self._email_grows = False
         self._failures: dict[str, int] = {}
+        self._spelled_again = 0
         self._since_refusal = ""
         self._noisy = False  # a yes was heard, but the microphone never went quiet
         # Has the user said something that is still on its way here? Set by a voice provider.
@@ -336,6 +338,7 @@ class ToolBox:
         """What was said about the previous contact proves nothing about the next one."""
         self._heard = self._since_refusal = ""
         self._doubts.clear()
+        self._spelled_again = 0
         self._refused_phone = None
         self._failures.clear()
 
@@ -461,9 +464,14 @@ class ToolBox:
         word = spelled(self._heard, value, self.values[other])
         if not word:
             return None
-        asked = self._doubts.setdefault((field, word + "/" + value), self._utterances)
+        doubt = (field, word + "/" + value)
+        asked = self._doubts.setdefault(doubt, self._utterances)
         if self._utterances > asked:
-            return None  # asked about it already, and the user has answered
+            again = spelled(self._utterance, value, self.values[other]) == word
+            self._spelled_again += again
+            if not again or self._spelled_again > MAX_SPELLED_AGAIN:
+                return None  # asked about it already, and the user has answered
+            self._doubts[doubt] = self._utterances
         return _fail(
             "check_spelling",
             f"The user spelled {word}, but this is {value}. If the letters were for this field, "
@@ -655,6 +663,12 @@ class ToolBox:
             self.unread() or not self._agrees()
         ):  # "no, wait" during the last check
             return _fail("not_confirmed", "NOT saved. The user has objected. Ask what to change.")
+        if not self._button_yes and self._still_talking(time.monotonic()):
+            return _fail(
+                "not_confirmed",
+                "NOT saved. The user has started to speak again. Listen, then answer to it. If it "
+                "was nothing important, ask once more: save, yes or no?",
+            )
         if self.closing:
             return _fail("closing", "NOT saved. The session is over.")
         self.status = Status.SAVING
