@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """The Gemini Live layer against a scripted session: no network, no keys."""
 
 import asyncio

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """The agent's tools and the rules that guard them.
 
 The model can only call what is listed here. Saving needs three things that the model
@@ -12,6 +13,8 @@ from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Any
 
+from phonenumbers import COUNTRY_CODE_TO_REGION_CODE
+
 from .contacts import BadValue, phone_in_groups, similar_domain
 from .crm.base import FIELDS, CrmDriver, CrmError, Values
 from .rules import (
@@ -23,6 +26,7 @@ from .rules import (
     has_objection,
     is_against,
     is_confirmation,
+    letters,
     same_value,
     spelled,
 )
@@ -136,8 +140,13 @@ class ToolBox:
         self._doubts: dict[tuple[str, str], int] = {}  # what the user was asked about, and when
         self._refused_phone: tuple[str, int] | None = None
         self._more_digits = False
+        self._email_piece = ""  # the last incomplete email
+        self._email_grows = False
         self._failures: dict[str, int] = {}
         self._since_refusal = ""
+        self._noisy = False  # a yes was heard, but the microphone never went quiet
+        # Has the user said something that is still on its way here? Set by a voice provider.
+        self.unread: Callable[[], bool] = lambda: False
         self.voice_at = float("-inf")  # when the microphone last heard speech
 
     # --- what the conversation layer reports ------------------------------------------
@@ -150,7 +159,7 @@ class ToolBox:
                 self._utterance += text
             return
         if not self._utterance_open:
-            if self._question_heard and is_against(self._utterance):
+            if self._question_heard and is_against(self._utterance, self._shown()):
                 self._objected = True  # this new "okay" needs a new read-back
             self._utterance, self._utterance_open = "", True
             self._utterances += 1
@@ -184,8 +193,8 @@ class ToolBox:
 
     def _was_read_back(self) -> bool:
         """ "One moment" is not a read-back: the name or a question must have been said."""
-        said = self._agent_said.lower()
-        return "?" in said or self.values["last_name"].lower() in said
+        said = re.sub(r"(?i)апостроф|дефіс|apostrophe|hyphen|dash", "", self._agent_said)
+        return "?" in said or letters(self.values["last_name"]) in letters(said)
 
     def button_confirm(self, version: object) -> bool:
         """The Confirm button is an explicit yes for the version the user saw on the page."""
@@ -377,6 +386,11 @@ class ToolBox:
 
     async def _check(self, field: str, value: str) -> tuple[str, dict[str, Any] | None]:
         """The clean value, or a refusal that says what is wrong with it."""
+        if field == "email":  # piece by piece, like a phone number: that is no failure
+            old, self._email_piece = self._email_piece, value.lower().strip()
+            self._email_grows = (
+                bool(old) and self._email_piece != old and value.lower().startswith(old)
+            )
         if field == "phone" and value and not await self._new_words(value):
             return value, _fail(
                 "not_heard",
@@ -410,8 +424,9 @@ class ToolBox:
         if self._invented_domain(value):
             return value, _fail(
                 "not_heard",
-                f"The user did not say {value.rsplit('@', 1)[-1]}. Do not join or drop parts: say "
-                "the parts you have and ask what comes next or which part is wrong.",
+                f"{value.rsplit('@', 1)[-1]} was not heard clearly. If parts were joined or dropped, "
+                f"ask for the missing part. If you are sure, ask: is it {value}, yes or no? After "
+                f"a yes call set_field with it again.",
                 problem="email_ending",
             )
         if not await self._heard_ending(value):
@@ -437,7 +452,8 @@ class ToolBox:
 
     def _misspelled(self, field: str, value: str) -> dict[str, Any] | None:
         """Kowalski in the form, but the user has spelled K O W A L S K Y."""
-        word = spelled(self._heard, value)
+        other = "first_name" if field == "last_name" else "last_name"
+        word = spelled(self._heard, value, self.values[other])
         if not word:
             return None
         asked = self._doubts.setdefault((field, word + "/" + value), self._utterances)
@@ -445,8 +461,8 @@ class ToolBox:
             return None  # asked about it already, and the user has answered
         return _fail(
             "check_spelling",
-            f"The user spelled {word}, not {value}. Call set_field with {word}. If you are not "
-            f"sure, ask which one is right.",
+            f"The user spelled {word}, but this is {value}. If the letters were for this field, "
+            f"call set_field with {word}. If you are not sure, ask which one is right.",
             problem="spelling",
             expected=word,
         )
@@ -456,7 +472,8 @@ class ToolBox:
         name = email.rsplit("@", 1)[-1].split(".")[0]
         if not self._failures.get("email") or re.search("[а-яіїєґ]", self._heard.lower()):
             return False
-        heard = re.sub(r"[^a-z0-9]", "", self._heard.lower())
+        heard = re.sub(r"\b(?:dash|hyphen|minus|underscore)\b", "", self._heard.lower())
+        heard = re.sub(r"[^a-z0-9]", "", heard)
         said = re.sub(r"[^a-z0-9]", "", name) in heard
         return bool(heard) and not said and not self._confirmed("email", email)
 
@@ -469,6 +486,8 @@ class ToolBox:
             refusal["form_still_shows"] = old
         if field == "phone" and self._more_digits:
             self._more_digits = False  # the number is growing piece by piece, that is no failure
+            return refusal
+        if field == "email" and self._email_grows:
             return refusal
         self._failures[field] = self._failures.get(field, 0) + 1
         if self._failures[field] >= 2:
@@ -484,14 +503,22 @@ class ToolBox:
             return True
         old, words = self._refused_phone
         new = re.sub(r"\D", "", phone)
-        if old.endswith(new.lstrip("0")) or new.endswith(old.lstrip("0")):
-            return True  # the same digits, for example with the country code
+        if self._same_number(old, new):
+            return True
+        shorter = old.startswith(new)  # "remove the last digit" has no digits in it
         deadline = time.monotonic() + self.transcript_wait_s
         while time.monotonic() < deadline:
-            if self._words != words and has_digits(self._since_refusal):
+            if self._words != words and (shorter or has_digits(self._since_refusal)):
                 return True
             await asyncio.sleep(0.05)
-        return self._words != words and has_digits(self._since_refusal)
+        return self._words != words and (shorter or has_digits(self._since_refusal))
+
+    @staticmethod
+    def _same_number(old: str, new: str) -> bool:
+        """The same digits, perhaps with a country code. An area code would be an invention."""
+        old, new = old.lstrip("0"), new.lstrip("0")
+        code = new[: len(new) - len(old)] if old and new.endswith(old) else "-"
+        return not code or (code.isdigit() and int(code) in COUNTRY_CODE_TO_REGION_CODE)
 
     def _answered(self, reason: str, value: str) -> bool:
         """Was the user asked about this very value, and have they answered since?"""
@@ -555,6 +582,7 @@ class ToolBox:
         return result
 
     async def _user_agreed(self) -> bool:
+        self._noisy = False
         if self._button_yes:
             return True
         deadline = time.monotonic() + self.transcript_wait_s
@@ -564,6 +592,8 @@ class ToolBox:
         limit = deadline + max(self.transcript_wait_s, 2 * self.transcript_settle_s)
         hard_limit = time.monotonic() + MAX_HOLD_S
         while (now := time.monotonic()) < (hard_limit if self._still_talking(now) else limit):
+            if self.unread():
+                return False
             if self._still_talking(now):
                 limit = max(limit, now + 2 * self.transcript_settle_s + 0.2)
             elif self._agrees():
@@ -572,6 +602,7 @@ class ToolBox:
             elif now >= deadline:
                 return False
             await asyncio.sleep(0.05)
+        self._noisy = now >= hard_limit - 0.2 and self._agrees()
         return False
 
     def _still_talking(self, now: float) -> bool:
@@ -594,12 +625,18 @@ class ToolBox:
             )
         version = self.version
         if not await self._user_agreed():
+            if self._noisy:
+                return _fail(
+                    "too_noisy",
+                    "NOT saved. A yes was heard, but the microphone still hears speech or noise. "
+                    "Ask the user to press the Confirm button on the page or to say yes in quiet.",
+                )
             return _fail(
                 "not_confirmed",
-                "NOT saved. The user has objected. Ask what to change, then call "
+                "NOT saved, do not say that it is. The user has objected. Ask what to change, then call "
                 "request_confirmation and read the values back again."
-                if self._objected or is_against(self._utterance)
-                else "NOT saved. There was no clear yes to a read-back. Say the values if you have "
+                if self._objected or is_against(self._utterance, self._shown())
+                else "NOT saved, do not say that it is. There was no clear yes to a read-back. Say the values if you have "
                 "not, and ask the user: yes or no?",
             )
         shown = await self.crm.read_form()
@@ -609,7 +646,9 @@ class ToolBox:
             self.status = Status.EDITING
             return _fail("changed", "NOT saved. The form changed after the read-back. Ask again.")
 
-        if not self._button_yes and not self._agrees():  # "no, wait" during the last check
+        if not self._button_yes and (
+            self.unread() or not self._agrees()
+        ):  # "no, wait" during the last check
             return _fail("not_confirmed", "NOT saved. The user has objected. Ask what to change.")
         if self.closing:
             return _fail("closing", "NOT saved. The session is over.")

@@ -1,18 +1,26 @@
+// Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
+import { createAvatar } from "/static/avatar.js";
+
 const $ = (id) => document.getElementById(id);
 
 const T = {
   en: {
+    author: "Author: Leonid Shamarin", rights: "All rights reserved. Demo with made-up data.", licences: "3D model licences", startBig: "Start talking",
     start: "Start", stop: "Finish", micOn: "Microphone on", micOff: "Microphone off", code: "Access code", state: "Contact",
     confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction", noCode: "Enter the access code.", cleared: "Cleared", login: "If a login page opens, just press the login button.",
-    hint: "Say: \"Add Anna Koval, anna at example dot com\". Then try to interrupt: \"Wait, the last name is Parker\".",
-    intro: "Press Start and say who to add, for example: \"Add Anna Koval, anna at example dot com\". You can interrupt at any moment. Use made-up data only. Headphones are recommended.",
+    examplesLabel: "Try saying, or press to send as text:",
+    examples: ["Add Anna Koval, anna at example dot com, no phone", "Wait, the last name is Parker", "Which fields are required?", "Cancel, do not save"],
+    steps: ["Fill in", "Read back", "Saved"],
+    mode: { off: ["Voice assistant", "Press Start to talk"], listening: ["Listening", "Speak, pauses are fine"], hearing: ["I hear you", "Finish your phrase"], thinking: ["Thinking...", ""], speaking: ["Speaking", "You can interrupt"], muted: ["Microphone is off", "You can type"] },
+    intro: ["Add a contact to the CRM by voice", "Press Start and allow the microphone. You can also just type.", "Say who to add: \"Add Anna Koval, anna at example dot com\".", "Listen to the read-back. Interrupt at any moment to correct it.", "Say yes, and the contact is saved and checked in the CRM."],
+    introNote: "Use made-up data only. Headphones are recommended.",
     status: { idle: "No form open", editing: "Not saved", confirming: "Waiting for your yes", saving: "Saving...", saved: "Saved and checked", unknown: "Result not confirmed" },
     fields: { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone" },
     opening_crm: "Opening the CRM...", ready: "Ready. Speak or type.", noMic: "No microphone access. You can type instead.",
     reserve: "The main voice is not available, the reserve one is on.", reconnect: "Reconnecting...",
     correction: "The agent spoke too early: the contact is not saved yet.",
     tools: { open_contact_form: "Opened the form", set_field: "Filled in", read_form: "Read the form", request_confirmation: "Asks to confirm", save_contact: "Saved and checked", cancel: "Discarded" },
-    failed: "Not done",
+    failed: "Not done", none: "none", save: "Save", over: { saved: "Saved and checked", unsure: "Check the CRM", not: "Ended, not saved", idle: "Ended" },
     problem: {
       phone_characters: () => "only digits are possible", phone_country: () => "check the country code",
       phone_length: (r) => r.unfinished ? `${r.digits_so_far}… ${r.got} of ${r.expected} digits${r.prefix ? ` after ${r.prefix}` : ""}` : r.expected ? `${r.prefix ? `after ${r.prefix} ` : ""}there must be ${r.expected} digits, not ${r.got}` : "too few digits",
@@ -25,17 +33,22 @@ const T = {
     notSaved: "The contact was not saved.", open: "Open in CRM", unsure: "It is not known whether the contact was saved: check the CRM.", finishing: "Finishing...",
   },
   uk: {
+    author: "Автор: Leonid Shamarin", rights: "Усі права захищено. Демо з вигаданими даними.", licences: "Ліцензії 3D-моделі", startBig: "Почати розмову",
     start: "Почати", stop: "Завершити", micOn: "Мікрофон увімкнено", micOff: "Мікрофон вимкнено", code: "Код доступу", state: "Контакт",
-    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Повідомлення або виправлення", noCode: "Введіть код доступу.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
-    hint: "Скажіть: \"Додай Анну Коваль, anna на example крапка com\". Потім спробуйте перебити: \"Стій, прізвище Шевченко\".",
-    intro: "Натисніть \"Почати\" і скажіть, кого додати, наприклад: \"Додай Анну Коваль, anna на example крапка com\". Перебивати можна будь-коли. Використовуйте лише вигадані дані. Краще в навушниках.",
+    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Напишіть...", noCode: "Введіть код доступу.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
+    examplesLabel: "Скажіть або натисніть, щоб надіслати текстом:",
+    examples: ["Додай Анну Коваль, пошта anna@example.com, телефону немає", "Стій, прізвище Шевченко", "Які поля обов'язкові?", "Скасуй, не зберігай"],
+    steps: ["Заповнення", "Зачитування", "Збережено"],
+    mode: { off: ["Голосова помічниця", "Натисніть \"Почати\""], listening: ["Слухаю", "Говоріть, паузи не заважають"], hearing: ["Чую вас", "Договоріть фразу"], thinking: ["Думаю...", ""], speaking: ["Говорю", "Можна перебити"], muted: ["Мікрофон вимкнено", "Можна писати"] },
+    intro: ["Додайте контакт у CRM голосом", "Натисніть \"Почати\" і дозвольте мікрофон. Можна й просто писати.", "Скажіть, кого додати: \"Додай Анну Коваль, anna на example крапка com\".", "Послухайте, що записано. Перебивайте й виправляйте будь-коли.", "Скажіть \"так\", і контакт буде збережено й перевірено в CRM."],
+    introNote: "Використовуйте лише вигадані дані. Краще в навушниках.",
     status: { idle: "Форму не відкрито", editing: "Не збережено", confirming: "Чекає на ваше \"так\"", saving: "Зберігаю...", saved: "Збережено і перевірено", unknown: "Результат не підтверджено" },
     fields: { first_name: "Ім'я", last_name: "Прізвище", email: "Email", phone: "Телефон" },
     opening_crm: "Відкриваю CRM...", ready: "Готово. Говоріть або пишіть.", noMic: "Немає доступу до мікрофона. Можна писати текстом.",
     reserve: "Основний голос недоступний, увімкнено запасний.", reconnect: "Відновлюю з'єднання...",
     correction: "Агент поспішив: контакт ще не збережено.",
     tools: { open_contact_form: "Форму відкрито", set_field: "Заповнено", read_form: "Форму прочитано", request_confirmation: "Просить підтвердити", save_contact: "Збережено і перевірено", cancel: "Скасовано" },
-    failed: "Не виконано",
+    failed: "Не виконано", none: "немає", save: "Збереження", over: { saved: "Збережено і перевірено", unsure: "Перевірте в CRM", not: "Завершено, не збережено", idle: "Завершено" },
     problem: {
       phone_characters: () => "можливі лише цифри", phone_country: () => "перевірте код країни",
       phone_length: (r) => r.unfinished ? `${r.digits_so_far}… цифр${r.prefix ? ` після ${r.prefix}` : ""}: ${r.got} із ${String(r.expected).replaceAll("or", "або").replace("from", "від").replace("to", "до")}` : r.expected ? `${r.prefix ? `після ${r.prefix} ` : ""}має бути цифр: ${String(r.expected).replace("from", "від").replace("to", "до").replaceAll("or", "або")}, а не ${r.got}` : "замало цифр",
@@ -53,23 +66,106 @@ let t = T.en, ws = null, ended = false, status = "idle", version = 0, session = 
 let startedAt = -1e4, codeFromLink = false;
 let crmUrl = "", problems = {}, shown = {};
 let ctx = null, micStream = null, micNode = null, micOn = false;
+let mode = "", heardAt = -1e4, waitingSince = 0, meter = null, inLevel = null, outLevel = null, began = 0;
+let outcome = ""; // how the last talk ended
+let finishing = false; // Finish was pressed, the server is closing the session
+let sound = { open: 0, wide: 0.5 };
 let turn = 0, nextTime = 0, playing = new Set(), frameUrl = null, bubble = null;
 
 function labels() {
   t = T[$("language").value] || T.en;
   document.documentElement.lang = $("language").value || "en";
-  for (const id of ["start", "stop", "confirm", "cancel", "send", "hint"]) $(id).textContent = t[id];
-  showMic(); $("recordHint").textContent = t.login; $("notice").textContent = "";
+  for (const id of ["start", "stop", "confirm", "cancel", "send", "examplesLabel", "author", "rights", "licences"]) $(id).textContent = t[id];
+  showMic(); $("recordHint").textContent = t.login;
+  $("notice").textContent = outcome === "unsure" ? t.unsure : "";
   $("code").placeholder = t.code; $("code").setAttribute("aria-label", t.code);
   $("text").placeholder = t.text; $("text").setAttribute("aria-label", t.text);
-  $("stateLabel").textContent = t.state; $("placeholder").textContent = t.intro;
-  problems = {};
+  $("stateLabel").textContent = t.state; showIntro();
+  $("chips").replaceChildren(...t.examples.map((text) => {
+    const chip = document.createElement("button");
+    chip.type = "button"; chip.textContent = text; chip.onclick = () => say(text);
+    return chip;
+  }));
+  setMode(ctx ? mode : "off"); problems = {};
   showState(shown.values ? shown : { status, values: {} });
+  if (outcome) { $("state").textContent = t.over[outcome]; $("decision").hidden = true; }
+}
+
+function showIntro() {
+  const [title, ...steps] = t.intro, make = (tag, text) => { const x = document.createElement(tag); x.textContent = text; return x; };
+  const list = document.createElement("ol");
+  list.append(...steps.map((text) => make("li", text)));
+  const go = make("button", t.startBig);
+  go.className = "primary"; go.type = "button"; go.onclick = () => $("start").click();
+  $("intro").replaceChildren(make("h2", title), list, go, make("small", t.introNote));
 }
 
 function showMic() {
   $("mic").setAttribute("aria-pressed", micOn); $("mic").textContent = micOn ? t.micOn : t.micOff;
 }
+
+const LEVEL = new Uint8Array(256);
+function loudness(node) {
+  if (!node) return 0;
+  node.getByteTimeDomainData(LEVEL);
+  let sum = 0;
+  for (const x of LEVEL) sum += (x - 128) ** 2;
+  return Math.sqrt(sum / LEVEL.length) / 128;
+}
+
+function setMode(name) {
+  mode = name; $("voice").dataset.mode = name;
+  [$("mode").textContent, $("modeHint").textContent] = t.mode[name];
+}
+
+// Mouth shape from the voice: louder opens it, bright sounds like "ee" and "s" make it wider.
+const BINS = new Uint8Array(128);
+function mouthShape(now) {
+  if (window.speechSynthesis?.speaking) return { open: 0.25 + 0.25 * Math.sin(now / 55) * Math.sin(now / 130), wide: 0.5 };
+  if (!outLevel || !playing.size) return { open: 0, wide: 0.5 };
+  const level = loudness(outLevel);
+  outLevel.getByteFrequencyData(BINS);
+  let low = 1, high = 1; // about 200-900 Hz and 1500-4500 Hz
+  const bin = ctx.sampleRate / 256;
+  for (let i = 1; i < 40; i++) { const hz = i * bin; if (hz < 1000) low += BINS[i]; else if (hz > 1500 && hz < 4500) high += BINS[i]; }
+  return { open: level < 0.008 ? 0 : Math.min(1, level * 3.8), wide: Math.min(1, high / low) };
+}
+// The 3D assistant, or a flat drawing where 3D is not available or would be slow.
+let drawAvatar = null;
+import("/static/robot.js").then((m) => m.createRobot($("avatar"), { force: location.search === "?3d" }))
+  .catch(flat).then((draw) => { drawAvatar = draw; $("avatar").classList.add("ready"); });
+function flat() { $("avatar").classList.add("flat"); return createAvatar($("avatar")); }
+
+// If the computer is too slow for 3D, the talk matters more: change to the drawing.
+let frameAt = 0, slowFrames = 0;
+function watchSpeed(now) {
+  const gap = now - frameAt; frameAt = now;
+  if (!drawAvatar?.stop || gap > 3000) return; // a longer gap is a hidden tab
+  slowFrames = gap > 120 ? slowFrames + 1 : Math.max(0, slowFrames - 0.5);
+  if (slowFrames > 15 && location.search !== "?3d") { drawAvatar.stop(); drawAvatar = flat(); }
+}
+function animate(now) {
+  watchSpeed(now);
+  sound = mouthShape(now);
+  drawAvatar?.(now, mode, sound);
+  requestAnimationFrame(animate); // the browser pauses it when the tab is not visible
+}
+
+// Shows whether the agent listens, thinks or speaks, and that the microphone really hears.
+function tick() {
+  if (!ctx) return;
+  const now = performance.now(), mic = micOn ? loudness(inLevel) : 0;
+  if (mic > 0.03) heardAt = now;
+  const hears = now - heardAt < 500, waits = waitingSince && now - waitingSince < 20000;
+  const next = playing.size || window.speechSynthesis?.speaking ? "speaking" : hears ? "hearing" : waits ? "thinking" : micOn ? "listening" : "muted";
+  if (next !== mode) setMode(next);
+  const level = Math.min(1, (playing.size ? loudness(outLevel) : mic) * 5);
+  [...$("bars").children].forEach((bar, i) => { bar.style.transform = `scaleY(${(0.15 + level * [0.5, 0.8, 1, 0.8, 0.5][i]).toFixed(2)})`; });
+  const s = Math.floor((now - began) / 1000);
+  $("clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function say(text) { stopSound(); waitingSince = performance.now(); send({ type: "text", text }); }
 
 // Checking the saved record takes a few seconds, so a soft sound tells that the yes was heard.
 function savingSound() {
@@ -83,20 +179,30 @@ function savingSound() {
 function showState(m) {
   if (m.status === "saving" && status !== "saving") savingSound();
   if (["idle", "saved"].includes(m.status)) problems = {};
+  const before = shown.values || {};
   status = m.status; shown = m; version = m.version ?? 0;
   $("state").textContent = t.status[status]; $("state").dataset.status = status;
   $("decision").hidden = status !== "confirming";
+  const step = { editing: 0, confirming: 1, saving: 2, unknown: 2, saved: 3 }[status] ?? -1;
+  $("steps").replaceChildren(...t.steps.map((name, i) => {
+    const item = document.createElement("li");
+    item.textContent = name; item.className = i < step ? "done" : i === step ? "now" : "";
+    if (i === step) item.setAttribute("aria-current", "step");
+    return item;
+  }));
   const known = /^https?:\/\//.test(crmUrl) && /^\w+$/.test(m.record_id || "");
   $("record").hidden = $("recordHint").hidden = !known; $("record").textContent = t.open;
   if (known) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact/view/${m.record_id}`;
-  $("values").replaceChildren(...Object.entries(t.fields).flatMap(([k, label]) => {
+  $("values").replaceChildren(...Object.entries(t.fields).map(([k, label]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = label; dd.textContent = m.values[k] || "";
+    dt.textContent = label; dd.textContent = m.values[k] || (["confirming", "saving", "saved"].includes(m.status) ? t.none : "");
+    if (!m.values[k]) dd.className = "none";
+    if (m.values[k] && m.values[k] !== before[k]) dd.className = "fresh";
     if (problems[k]) {
       const why = document.createElement("span");
       why.className = problems[k].unfinished ? "problem unfinished" : "problem"; why.textContent = problems[k].text; dd.append(why);
     }
-    return [dt, dd];
+    const cell = document.createElement("div"); cell.append(dt, dd); return cell;
   }));
 }
 
@@ -124,7 +230,8 @@ function play(buffer) {
   const audio = ctx.createBuffer(1, pcm.length, 24000), data = audio.getChannelData(0);
   for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
   const source = ctx.createBufferSource();
-  source.buffer = audio; source.connect(ctx.destination);
+  source.buffer = audio; source.connect(outLevel || ctx.destination);
+  waitingSince = 0;
   // A small lead hides network jitter at the start of a phrase.
   nextTime = Math.max(nextTime, ctx.currentTime + (playing.size ? 0 : 0.06));
   source.start(nextTime); nextTime += audio.duration;
@@ -142,8 +249,9 @@ function onBinary(buffer) {
 
 function onMessage(m) {
   if (m.type === "state") showState(m);
-  else if (m.type === "user" || m.type === "agent") line(m.type, m.text, true);
-  else if (m.type === "turn_done") bubble = null;
+  else if (m.type === "user") { waitingSince = performance.now(); line("user", m.text, true); }
+  else if (m.type === "agent") line(m.type, m.text, true);
+  else if (m.type === "turn_done") { bubble = null; if (performance.now() - waitingSince > 800) waitingSince = 0; }
   else if (m.type === "interrupted") { turn = m.turn; stopSound(); bubble = null; }
   else if (m.type === "tool") {
     const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : "";
@@ -155,7 +263,7 @@ function onMessage(m) {
     if (m.result.offer_typing) $("text").focus();
     const time = m.ms >= 100 ? ` · ${(m.ms / 1000).toFixed(1)} s` : "";
     const done = m.name === "set_field" && ok && !m.args.value ? `${t.cleared}: ${t.fields[m.args.field] || ""}` : `${t.tools[m.name] || m.name}${value}`;
-    line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${t.tools[m.name] || m.name}${value}`);
+    line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${m.name === "save_contact" ? t.save : t.tools[m.name] || m.name}${value}`);
     bubble = null;
   }
   else if (m.type === "say") {
@@ -181,11 +289,12 @@ async function startMic() {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
-    if (mine !== session || ended) return stream.getTracks().forEach((x) => x.stop());
+    if (mine !== session || ended || finishing) return stream.getTracks().forEach((x) => x.stop());
     micStream = stream;
     micNode = new AudioWorkletNode(ctx, "mic");
     micNode.port.onmessage = (e) => { if (micOn && ws?.readyState === 1 && ws.bufferedAmount < 200000) ws.send(e.data); };
     const source = ctx.createMediaStreamSource(micStream);
+    source.connect(inLevel = ctx.createAnalyser());
     source.connect(micNode).connect(ctx.destination); // its output is silence, but unconnected nodes may not run
     micOn = true;
   } catch { if (mine === session && !ended) { $("notice").textContent = t.noMic; stopMic(); } }
@@ -202,8 +311,10 @@ function stopMic() {
 }
 
 function live(on) {
+  document.body.classList.toggle("live", on); if (on) document.body.classList.add("used");
+  $(on ? "voice" : "heroFace").prepend($("avatar"));
   $("start").hidden = on; $("mic").hidden = $("stop").hidden = !on;
-  $("language").hidden = on; $("hint").hidden = !on;
+  $("language").hidden = on; $("examples").hidden = $("clock").hidden = $("bars").hidden = !on;
   $("code").hidden = on || !config.code_required || codeFromLink;
   $("text").disabled = $("send").disabled = !on;
   $("stop").disabled = false;
@@ -218,10 +329,12 @@ function finish(reason) {
   if (reason === "bad_code") { codeFromLink = false; sessionStorage.removeItem("code"); }
   $("notice").textContent = (t.ended[reason] || t.ended.error) + tail;
   $("decision").hidden = true;
-  $("placeholder").textContent = t.intro;
+  outcome = unsure ? "unsure" : tail ? "not" : status === "saved" ? "saved" : "idle"; $("state").textContent = t.over[outcome];
+  showIntro();
   stopMic(); stopSound(); live(false);
   $("notice").classList.toggle("bad", reason !== "stopped");
   if (reason === "bad_code") $("code").select(); else $("start").focus();
+  clearInterval(meter); setMode("off"); inLevel = outLevel = null;
   ws?.close(); ws = null;
   ctx?.close(); ctx = null;
 }
@@ -233,10 +346,13 @@ $("start").onclick = async () => {
   }
   const mine = ++session;
   startedAt = performance.now();
-  ended = false; micStarting = false; turn = 0; bubble = null;
+  ended = finishing = false; outcome = ""; micStarting = false; turn = 0; bubble = null;
   $("chat").replaceChildren(); $("frame").hidden = true; $("placeholder").hidden = false; $("placeholder").textContent = t.opening_crm; showState({ status: "idle", values: {} });
   live(true); $("stop").focus();
   ctx = new AudioContext(); // must be created by a click, otherwise the browser mutes it
+  outLevel = ctx.createAnalyser(); outLevel.fftSize = 256; outLevel.connect(ctx.destination);
+  heardAt = -1e4; waitingSince = 0; began = performance.now();
+  clearInterval(meter); meter = setInterval(tick, 80); tick();
   try { await ctx.audioWorklet.addModule("/static/mic-worklet.js"); } catch { /* text still works */ }
   if (ended || mine !== session) return;
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
@@ -249,19 +365,19 @@ $("stop").onclick = () => {
   if (performance.now() - startedAt < 900) return; // the second half of a double click on Start
   if (ws?.readyState !== 1) return finish("stopped");
   // The server answers after a running save has finished, so the last status is the true one.
-  stopMic(); stopSound(); $("decision").hidden = true; $("stop").disabled = true;
+  finishing = true; stopMic(); stopSound(); $("decision").hidden = true; $("stop").disabled = true;
   $("notice").textContent = t.finishing;
   send({ type: "stop" });
   const mine = session;
   setTimeout(() => { if (mine === session) finish("lost"); }, 65000);
 };
 $("mic").onclick = () => (micOn ? stopMic() : startMic());
-$("confirm").onclick = () => { $("decision").hidden = true; stopSound(); send({ type: "confirm", version }); };
-$("cancel").onclick = () => { $("decision").hidden = true; stopSound(); send({ type: "cancel" }); };
+$("confirm").onclick = () => { $("decision").hidden = true; stopSound(); waitingSince = performance.now(); send({ type: "confirm", version }); $("text").focus(); };
+$("cancel").onclick = () => { $("decision").hidden = true; stopSound(); waitingSince = performance.now(); send({ type: "cancel" }); $("text").focus(); };
 $("form").onsubmit = (e) => {
   e.preventDefault();
   const text = $("text").value.trim();
-  if (text) { stopSound(); send({ type: "text", text }); $("text").value = ""; }
+  if (text) { say(text); $("text").value = ""; }
 };
 $("language").onchange = labels;
 $("code").onkeydown = (e) => { if (e.key === "Enter") $("start").click(); };
@@ -280,5 +396,5 @@ function takeCode() {
   if (known) { $("code").value = known; codeFromLink = true; }
 }
 takeCode();
-labels(); live(false);
+labels(); live(false); requestAnimationFrame(animate);
 window.onhashchange = () => { takeCode(); if (!ws) live(false); };

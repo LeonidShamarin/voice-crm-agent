@@ -1,0 +1,22 @@
+Voice CRM Agent
+Copyright (c) 2026 Leonid Shamarin. All rights reserved.
+
+This repository is public so that the author's work can be seen and evaluated.
+
+You may, without asking:
+  - read the code and the documentation on GitHub;
+  - run it unchanged on your own computer for a short time to evaluate the author's work;
+  - quote short fragments with the author's name and a link to this repository.
+
+You may not, without prior written permission from the author:
+  - copy, modify, publish, distribute, sublicense or sell the code or parts of it;
+  - use it in another product, service or project, commercial or personal;
+  - use it to build, improve or train other software, including AI models and AI agents.
+
+Rights that the GitHub Terms of Service or the law give you are not affected.
+Third-party parts keep their own licences, see web/vendor/LICENSES.txt.
+
+To ask for permission, open an issue: https://github.com/LeonidShamarin/voice-crm-agent/issues
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. THE AUTHOR IS NOT LIABLE
+FOR ANY CLAIM OR DAMAGE ARISING FROM IT OR ITS USE.

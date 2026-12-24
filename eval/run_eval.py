@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Live evaluation: a simulated user talks to the running service, the CRM's API is the judge.
 
 Usage: python eval/run_eval.py --url http://127.0.0.1:7860 [--only name,name] [--out file.json]

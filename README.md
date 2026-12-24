@@ -23,7 +23,7 @@ A language model is good at conversation and bad at promises: it can call "save"
 | "Saved" must be true | the record is reopened from the server and compared field by field |
 | An unclear result is not repeated | if the CRM does not answer, the agent says so and does not press Save again for that form |
 | No invented email ending | an ending the user did not say (a guessed ".com") is refused |
-| Spelled letters win | the user spelled K O W A L S K Y, the form has "Kowalski": the read-back is refused until it is corrected |
+| Spelled letters win | the user spelled K O W A L S K Y, the form has "Kowalski": the agent has to correct it or ask first |
 | Wrong numbers and addresses are explained | digits are counted by the rules of each country ("there are eight digits, there must be ten"), a likely typo like gmial.com is asked about; after a refusal the model needs new digits from the user. Numbers can be dictated in pieces |
 | A false "it is saved" is corrected | common phrases of this kind are checked against the real state, and the agent corrects itself |
 
@@ -53,7 +53,7 @@ A simulated user talks to the running agent by voice or text, and the CRM's API 
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
 | From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
 | Sound stops after an interruption | about 0.3 s (2 measurements) |
-| Unit tests | 293 |
+| Unit tests | 316 |
 | Driver and rules on a live EspoCRM | 13 of 13 checks |
 
 Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.
@@ -101,10 +101,14 @@ For the last two: `pip install -r requirements-eval.txt`.
 - It creates contacts and does nothing else: no deleting, searching or editing of saved records.
 - The simulated user is synthetic speech. Real microphones, echo and noisy rooms were tested much less. Headphones help.
 - Speech recognition itself sometimes completes a short phone number: "...555 01" was heard as "555-0101". The code cannot see that, so the number is always read back digit by digit before saving.
-- "No, wait" more than about two seconds after a "yes" comes too late: the contact is saved, and the agent says so.
+- "No, wait" more than about a second and a half after a "yes" comes too late: the contact is saved, and the agent says so.
 - Names that sound the same (Fisher, Fischer) cannot be told apart by ear, so the agent always spells the surname.
 - The reserve voice is slower and sounds simpler than the main one.
 - The driver relies on the page markup of EspoCRM (tested with 10.1.9 and the public demo). A big change of the interface would need new selectors.
 - On the free tier Google may use the conversations, so real personal data must not be used there.
 
 The test voices are [Piper](https://github.com/OHF-Voice/piper1-gpl) models trained on L2-ARCTIC (CC BY-NC 4.0), VCTK (CC BY 4.0) and Ukrainian TTS (CC0). They are downloaded for tests and are not part of this repository.
+
+## Author and licence
+
+© 2026 Leonid Shamarin. All rights reserved. The code is public for reading and evaluation; copying, reuse, or use for improving or training other software, including AI, needs my written permission, see [LICENSE](LICENSE). The 3D head is reshaped from [ICT-FaceKit](https://github.com/USC-ICT/ICT-FaceKit) shapes and drawn with [three.js](https://threejs.org), both under the MIT licence.

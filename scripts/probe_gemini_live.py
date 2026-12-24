@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Stage 0 probe: does Gemini Live call our tools from text and from speech?
 
 Usage: python scripts/probe_gemini_live.py text|voice [model] [wav]

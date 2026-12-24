@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Start the service: python main.py"""
 
 import logging

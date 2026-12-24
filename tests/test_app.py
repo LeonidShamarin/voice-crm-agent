@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import asyncio
 import struct
 from contextlib import asynccontextmanager

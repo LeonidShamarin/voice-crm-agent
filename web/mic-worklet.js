@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 // Resamples the microphone to 16 kHz PCM16 and posts 40 ms chunks.
 // The read position is carried between blocks, so 44.1 kHz input does not drift.
 class Mic extends AudioWorkletProcessor {

@@ -1,4 +1,5 @@
-﻿<#
+﻿# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
+<#
 .SYNOPSIS
     Запуск pytest із жорстким лімітом памʼяті, який тримає ядро.
 

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Web server: the page, the health check and the WebSocket of a session."""
 
 import asyncio
@@ -12,6 +13,7 @@ from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from playwright.async_api import Error as PlaywrightError
@@ -132,6 +134,8 @@ def create_app(
         await pool.close()
 
     app = FastAPI(title=s.title, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+    app.add_middleware(GZipMiddleware, minimum_size=2000)  # the 3D model and library
 
     @app.middleware("http")
     async def headers(request, call_next):

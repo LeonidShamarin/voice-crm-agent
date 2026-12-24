@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Reserve voice: Groq Whisper -> language model with the same tools -> speech in the browser."""
 
 import array
@@ -124,6 +125,7 @@ class GroqFallback:
         detector = SpeechDetector()
         interrupted = asyncio.Event()
         pending: asyncio.Queue = asyncio.Queue()
+        talk.toolbox.unread = interrupted.is_set  # "yes... no, wait": the words come later
         async with httpx.AsyncClient(timeout=30, transport=self._transport) as client:
             fresh = talk.turns == 0 and not talk.greeted
             pending.put_nowait(("system", GREETING if fresh else resumed(talk.toolbox.summary())))
@@ -153,6 +155,7 @@ class GroqFallback:
                         await talk.emit("interrupted")
                         pending.put_nowait((kind, data))
             finally:
+                talk.toolbox.unread = lambda: False
                 getter.cancel()
                 worker.cancel()
                 await asyncio.gather(getter, worker, return_exceptions=True)

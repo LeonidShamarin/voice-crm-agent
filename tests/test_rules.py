@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import pytest
 
 from voice_agent.contacts import BadValue, similar_domain
@@ -5,6 +6,7 @@ from voice_agent.rules import (
     claims_saved,
     clean_value,
     ending_was_said,
+    is_against,
     is_confirmation,
     same_value,
     spelled,
@@ -270,3 +272,38 @@ def test_spelled_name():
 def test_saved_field_is_not_a_saved_contact():
     assert not claims_saved("The phone number is saved.") and not claims_saved("Номер збережено.")
     assert claims_saved("The contact with this phone number is saved.")
+
+
+@pytest.mark.parametrize(
+    ("heard", "value", "other"),
+    [
+        ("O B R I E N", "O'Brien", ""),
+        ("S M I T H J O N E S", "Smith-Jones", ""),
+        ("Д Е М апостроф Я Н Е Н К О", "Дем'яненко", ""),
+        ("M I double L E R", "Miller", ""),
+        ("John, J O H N, Johnson", "Johnson", "John"),
+        ("K as in king, W A L S K Y", "Kowalsky", ""),
+        ("N O W A K O W S K A", "Nowak-Kowalska", ""),
+        ("K O V A L S K Y at example dot com", "Kovalski", ""),
+    ],
+)
+def test_letters_that_are_no_correction(heard, value, other):
+    assert spelled(heard, value, other) == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Yes, but change the email", "Nah", "Change the email", "That's incorrect", "Зміни пошту",
+     "The email is other@example.com"],
+)  # fmt: skip
+def test_objections(text):
+    assert is_against(text, "Anna Koval anna@example.com")
+
+
+def test_not_an_objection():
+    assert not is_against("The email is anna@example.com", "Anna Koval anna@example.com")
+    assert not is_against("Yes, save it") and not is_against("What is the phone for?")
+
+
+def test_first_name_is_not_an_earlier_contact():
+    assert claims_saved("The contact is saved with the first name Anna.", ("Koval",))

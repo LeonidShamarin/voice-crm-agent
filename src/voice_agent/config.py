@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Settings: secrets and addresses from the environment, behaviour from a profile file."""
 
 import os

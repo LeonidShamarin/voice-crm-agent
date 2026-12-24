@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """What the agent needs from a CRM. Everything EspoCRM-specific stays in espo.py."""
 
 from dataclasses import dataclass, field

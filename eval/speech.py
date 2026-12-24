@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Test phrases as 16 kHz PCM, cached as WAV.
 
 Two sources: the voice of Windows ("windows") and open Piper voices, which run locally.

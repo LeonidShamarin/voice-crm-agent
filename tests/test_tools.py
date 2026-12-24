@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import asyncio
 
 import pytest
@@ -585,3 +586,78 @@ async def test_glued_domain(box):
     r = await box.call("set_field", {**args, "value": "laura@harrisonexample.com"})
     assert r["error"] == "not_heard"
     assert (await box.call("set_field", args))["ok"]
+
+
+async def test_okay_after_an_objection_does_not_save(box, crm):
+    await fill(box, last_name="Koval")
+    await box.call("request_confirmation")
+    box.agent_spoke("Koval, save?")
+    box.user_said("Yes, but change the email")
+    box.agent_spoke("What is the right email?")
+    box.user_said("Okay")
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_words_on_their_way_stop_the_save(box, crm):
+    await fill(box, last_name="Koval")
+    await agree(box)
+    box.unread = lambda: True  # the user speaks again, the reserve voice has not read it yet
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and crm.saves == 0
+
+
+async def test_constant_noise_offers_the_button(crm, events, monkeypatch):
+    monkeypatch.setattr("voice_agent.tools.MAX_HOLD_S", 0.6)
+    box = ToolBox(crm, events, transcript_wait_s=0.1, transcript_settle_s=0)
+    await fill(box, last_name="Koval")
+    await agree(box)
+    monkeypatch.setattr(ToolBox, "_still_talking", lambda *_: True)
+    assert (await box.call("save_contact"))["error"] == "too_noisy" and crm.saves == 0
+    assert box.button_confirm(box.version) and (await box.call("save_contact"))["ok"]
+
+
+async def test_area_code_is_not_invented(crm, events):
+    box = ToolBox(crm, events, transcript_wait_s=0.1, country_code="+1")
+    box.user_said("the phone is 555 0143")
+    assert not (await box.call("set_field", {"field": "phone", "value": "5550143"}))["ok"]
+    r = await box.call("set_field", {"field": "phone", "value": "+12125550143"})
+    assert r["error"] == "not_heard"
+
+
+def test_same_number():
+    same = ToolBox._same_number
+    assert same("0671234567", "380671234567") and same("380671234567", "380671234567")
+    assert not same("5550143", "12125550143")
+
+
+def test_microphone_loudness(box):
+    import array
+
+    from voice_agent.voice.base import Conversation
+
+    talk = Conversation.__new__(Conversation)
+    talk.toolbox = box
+    quiet, loud = (array.array("h", [x, -x] * 320).tobytes() for x in (40, 3000))
+    for _ in range(20):
+        talk._listen(quiet)
+    talk._listen(loud)
+    talk._listen(quiet)
+    assert box.voice_at < 0  # a click
+    for _ in range(3):
+        talk._listen(loud)
+    assert box.voice_at > 0
+
+
+async def test_spelled_surname_is_a_read_back(box, crm):
+    await fill(box, last_name="Дем'яненко")
+    await box.call("request_confirmation")
+    box.agent_spoke("Прізвище Д, Е, М, апостроф, ")
+    box.agent_spoke("Я, Н, Е, Н, К, О.")
+    box.user_said("Так, зберігай")
+    assert (await box.call("save_contact"))["ok"]
+
+
+async def test_email_in_pieces_is_not_a_failure(box):
+    box.user_said("laura dot harrison")
+    for piece in ("laura.harrison", "laura.harrison@example"):
+        r = await box.call("set_field", {"field": "email", "value": piece})
+        assert not r["ok"] and "offer_typing" not in r

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Stage 0 probe: create one fictional contact in the public EspoCRM demo and verify it."""
 
 import asyncio

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Shared part of all voice providers: what comes in, what goes out, who called which tool."""
 
 import array

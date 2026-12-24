@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Live check of the EspoCRM driver and the guarded tools, without any language model.
 
 Runs against the local EspoCRM from docker-compose. Creates fictional contacts.

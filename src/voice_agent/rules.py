@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Deterministic language rules. The model proposes, this code decides."""
 
 import difflib
@@ -72,12 +73,20 @@ def has_objection(text: str, known: str = "", strict: bool = False) -> bool:
 
 _AGAINST = {"no", "nope", "not", "don't", "never", "wait", "stop", "wrong", "cancel",
             "ні", "не", "стій", "стоп", "зачекай", "зачекайте", "почекай", "почекайте",
-            "неправильно", "невірно", "скасуй", "скасуйте"}  # fmt: skip
+            "неправильно", "невірно", "скасуй", "скасуйте",
+            "nah", "but", "change", "incorrect", "instead", "fix", "edit", "remove", "replace",
+            "але", "зміни", "змініть", "зміню", "виправ", "виправте", "заміни", "замініть", "замість",
+            "прибери", "приберіть"}  # fmt: skip
 
 
-def is_against(text: str) -> bool:
-    """After "no, that is wrong" a later "okay" is not a yes to the same read-back."""
+def is_against(text: str, known: str = "") -> bool:
+    """After "no, that is wrong" a later "okay" is not a yes to the same read-back.
+
+    "The email is anna@..." is also a correction when the value is not the one on the screen.
+    """
     words = set(_words(text))
+    if "?" not in text and _FIELD_WORDS & words and has_objection(text, known):
+        return True
     if "?" in text:  # "wait, what is the phone for?" is only a question
         words -= {"wait", "stop", "зачекай", "зачекайте", "почекай", "почекайте", "стій"}
     return bool(_AGAINST & words)
@@ -119,12 +128,26 @@ def is_confirmation(text: str, known: str = "") -> bool:
     return any(w in _YES for w in words) or bool(_YES_PHRASE.search(plain))
 
 
-def spelled(text: str, value: str) -> str:
-    """The word the user spelled letter by letter, if it is almost `value` but not quite."""
-    value = value.lower()
-    for run in reversed(re.findall(r"(?<!\w)(?:[^\W\d_][\s,.\-]+){2,}[^\W\d_](?!\w)", text)):
-        word = "".join(re.findall(r"[^\W\d_]", run)).lower()
-        if value and value in word:
+def letters(text: str) -> str:
+    return "".join(re.findall(r"[^\W\d_]", text)).lower()
+
+
+_LETTER_RUN = re.compile(r"(?<!\w)(?:[^\W\d_][\s,.\-]+){2,}[^\W\d_](?!\w)")
+_EMAIL_NEXT = re.compile(r"[\s,.]*(?:@|(?:at|dot|underscore|dash|на|крапка|собака|равлик)\b)", re.I)
+
+
+def spelled(text: str, value: str, other: str = "") -> str:
+    """The word the user spelled letter by letter, if it is almost `value` but not quite.
+
+    Only letters are compared: nobody spells the apostrophe of O'Brien. A shorter piece is no
+    proof ("M, I, double L, E, R", or letters lost by the recognition), and so are the letters of the `other` name or of an email.
+    """
+    value = letters(value)
+    for run in reversed(list(_LETTER_RUN.finditer(text))):
+        word = letters(run.group())
+        if word == letters(other) or _EMAIL_NEXT.match(text, run.end()):
+            continue
+        if value and (value in word or word in value or len(word) < len(value) - 1):
             return ""
         if difflib.SequenceMatcher(None, word, value).ratio() >= 0.6:
             return word.capitalize()
@@ -153,7 +176,9 @@ _NOT_A_CLAIM = re.compile(
 )
 
 
-_EARLIER = re.compile(r"\b(?:first|previous|earlier)\b|(?<!\w)(?:перш|попередн)", re.IGNORECASE)
+_EARLIER = re.compile(
+    r"\b(?:first(?! name)|previous|earlier)\b|(?<!\w)(?:перш|попередн)", re.IGNORECASE
+)
 
 
 def claims_saved(text: str, earlier: tuple[str, ...] = ()) -> bool:

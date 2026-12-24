@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """EspoCRM driven through its web interface. All selectors live in this file."""
 
 import re

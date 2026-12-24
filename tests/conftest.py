@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import pytest
 
 from voice_agent.crm.base import FIELDS, CrmError, SaveResult

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Is this a real-looking phone number or email? If not, say exactly what is wrong.
 
 The text goes to the model, which tells the user in their language. `problem` and the numbers

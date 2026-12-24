@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Gemini Live: speech in, speech out, tools in between, interruption built in."""
 
 import asyncio
@@ -17,12 +18,14 @@ CONNECT_TIMEOUT_S = 12
 
 def live_config(language: str, country_code: str) -> dict:
     # BLOCKING needs the default (minimal) thinking level, so thinking_config is left out.
+    # Without a hint a short or accented phrase may be taken for some third language.
+    spoken = sorted(LANGUAGE_CODES.values(), key=lambda code: code != LANGUAGE_CODES[language])
     functions = [{**t, "behavior": "BLOCKING"} for t in TOOL_SPECS]
     return {
         "response_modalities": ["AUDIO"],
         "system_instruction": system_prompt(language, country_code),
         "tools": [{"function_declarations": functions}],
-        "input_audio_transcription": {},
+        "input_audio_transcription": {"language_codes": spoken},
         "output_audio_transcription": {},
         "speech_config": {
             "language_code": LANGUAGE_CODES[language],

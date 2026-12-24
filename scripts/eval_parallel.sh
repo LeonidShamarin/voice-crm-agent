@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 # Runs the evaluation on five service instances at once. Usage: scripts/eval_parallel.sh [round]
 # Low priority. For a light run on a busy computer leave some lists empty: E3= E4= E5=
 # Fails if a server does not start, a scenario fails or a result is missing.

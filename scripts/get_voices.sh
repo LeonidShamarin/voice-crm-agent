@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 # Downloads open Piper voices for the evaluation (230 MB) into .artifacts/voices.
 set -e
 unset SSLKEYLOGFILE

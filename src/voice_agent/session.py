@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """One user session: provider chain, limits, and an ordered way out to the browser."""
 
 import asyncio

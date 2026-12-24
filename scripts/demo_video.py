@@ -1,11 +1,19 @@
-"""Plays one dialogue in the real page and records a silent video.
+# Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
+"""Records a real voice talk with the page: picture, the user's voice and the agent's voice.
 
-Usage: python scripts/demo_video.py URL OUT.webm
+Usage: ACCESS_CODE=... python scripts/demo_video.py URL OUT.mp4 [voice]
+Needs ffmpeg. The user is a synthetic voice that speaks into a virtual microphone.
 """
 
+import array
 import asyncio
-import random
+import base64
+import json
+import os
+import re
+import subprocess
 import sys
+import time
 import wave
 from pathlib import Path
 
@@ -14,68 +22,157 @@ from playwright.async_api import async_playwright  # noqa: E402
 from speech import speech  # noqa: E402
 
 WORK = Path(__file__).resolve().parents[1] / ".artifacts"
+RATE = 24000
+# A microphone the script can speak into while the page is running.
+MICROPHONE = """
+navigator.mediaDevices.getUserMedia = async () => {
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const out = ctx.createMediaStreamDestination();
+  window.sayPcm = (b64) => {
+    const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const pcm = new Int16Array(raw.buffer), buffer = ctx.createBuffer(1, pcm.length, 16000);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer; source.connect(out); source.start();
+  };
+  return out.stream;
+};
+"""
+
+
+class Sound:
+    """Puts both voices on one time line, the way the page plays them."""
+
+    def __init__(self):
+        self.zero = time.monotonic()
+        self.track = array.array("i", bytes(4 * RATE * 240))
+        self.agent: list[tuple[int, array.array]] = []
+        self.next = 0
+        self.agent_until = 0.0
+        self.turn = 0
+
+    def now(self) -> int:
+        return int((time.monotonic() - self.zero) * RATE)
+
+    def on_frame(self, payload) -> None:
+        if isinstance(payload, str):
+            message = json.loads(payload)
+            if message.get("type") == "interrupted":
+                now, self.turn = self.now(), message["turn"]
+                self.agent = [(at, pcm[: max(0, now - at)]) for at, pcm in self.agent if at < now]
+                self.next = now
+            return
+        if payload[0] != 1 or int.from_bytes(payload[2:4], "little") != self.turn % 65536:
+            return
+        pcm = array.array("h", payload[4:])
+        at = max(self.next, self.now() + int(0.06 * RATE))
+        self.agent.append((at, pcm))
+        self.next = at + len(pcm)
+
+    def user(self, pcm16k: bytes) -> None:
+        source, at = array.array("h", pcm16k), self.now()
+        for i in range(len(source) * 3 // 2):
+            self._add(at + i, source[i * 2 // 3])
+
+    def _add(self, i: int, value: int) -> None:
+        if i < len(self.track):
+            self.track[i] += value
+
+    async def agent_done(self, turns, before: int, limit: float = 30) -> None:
+        end = time.monotonic() + limit
+        while time.monotonic() < end:
+            if turns[0] > before and self.now() > self.next + int(0.5 * RATE):
+                return
+            await asyncio.sleep(0.05)
+        raise TimeoutError("the agent did not answer")
+
+    def save(self, path: Path, seconds: float) -> None:
+        for at, pcm in self.agent:
+            for i, value in enumerate(pcm):
+                self._add(at + i, value)
+        n = min(int(seconds * RATE), len(self.track))
+        data = array.array("h", (max(-32768, min(32767, x)) for x in self.track[:n]))
+        with wave.open(str(path), "wb") as w:
+            w.setparams((1, 2, RATE, 0, "NONE", ""))
+            w.writeframes(data.tobytes())
 
 
 async def main() -> int:
     url, out = sys.argv[1], sys.argv[2]
-    last = random.choice(["Coleman", "Bennett", "Harrison", "Preston", "Wallace"])
-    number = random.randint(100, 999)
-    mic = WORK / f"demo_mic_{random.randint(0, 10**9)}.wav"
-    phrase = speech(
-        f"Please add Emma {last}. Her email is emma {' '.join(str(number))} at example dot com. No phone."
-    )
-    with wave.open(str(mic), "wb") as w:
-        w.setparams((1, 2, 16000, 0, "NONE", ""))
-        w.writeframes(bytes(32000 * 8) + phrase + bytes(32000 * 90))
+    voice = sys.argv[3] if len(sys.argv) > 3 else "en_GB-vctk-medium:p226"
+    lines = [
+        "Hi! Please add Emma Coleman. Her email is emma dot coleman at example dot com.",
+        "Her phone number is three eight zero, nine six, four eight.",
+        "Then two eight, nine zero two.",
+        "Wait, stop. The last name is Anderson.",
+        "Yes, save it.",
+    ]
+    said = [await asyncio.to_thread(speech, x, voice) for x in lines]
     size = {"width": 1360, "height": 720}
+    turns = [0]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            channel="chromium",
-            headless=True,
-            args=[
-                "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream",
-                f"--use-file-for-fake-audio-capture={mic.as_posix()}%noloop",
-            ],
-        )
+        browser = await p.chromium.launch(channel="chromium", headless=True)
         try:
             ctx = await browser.new_context(
-                viewport=size,
-                record_video_dir=WORK,
-                record_video_size=size,
-                permissions=["microphone"],
+                viewport=size, record_video_dir=WORK, record_video_size=size, locale="en-US"
             )
+            await ctx.add_init_script(MICROPHONE)
+            sound = Sound()
             page = await ctx.new_page()
             page.on("pageerror", lambda e: print("page error:", e))
+
+            def on_frame(payload):
+                sound.on_frame(payload)
+                if isinstance(payload, str) and json.loads(payload)["type"] == "turn_done":
+                    turns[0] += 1
+
+            page.on("websocket", lambda ws: ws.on("framereceived", on_frame))
             await page.goto(url)
+            if code := os.environ.get("ACCESS_CODE"):
+                await page.fill("#code", code)
+            await page.wait_for_timeout(1500)
+            opened = time.monotonic()
             await page.click("#start")
+
+            async def say(i: int, wait: bool = True) -> None:
+                before = turns[0]
+                await page.evaluate("(x) => sayPcm(x)", base64.b64encode(said[i]).decode())
+                await asyncio.to_thread(sound.user, said[i])
+                if wait:
+                    await sound.agent_done(turns, before)
+
+            await sound.agent_done(turns, 0)
             confirming = page.locator('#state[data-status="confirming"]')
-            for _ in range(3):
-                try:
-                    await confirming.wait_for(timeout=28000)
-                    break
-                except Exception:
-                    await page.fill("#text", "No phone, that is all")
-                    await page.press("#text", "Enter")
-            await page.wait_for_timeout(3500)
-            await page.locator("#text").press_sequentially(
-                "Wait, the last name is Anderson", delay=45
-            )
-            await page.press("#text", "Enter")
-            await page.locator("#values dd", has_text="Anderson").wait_for(timeout=20000)
-            await confirming.wait_for(timeout=20000)
-            await page.wait_for_timeout(6000)
-            await page.click("#confirm")
+            await say(0)
+            await say(1)
+            await say(2, wait=False)
+            await confirming.wait_for(timeout=30000)
+            await page.wait_for_timeout(4500)  # interrupt the read-back in the middle
+            await say(3)
+            await confirming.wait_for(timeout=30000)
+            await say(4)
             await page.locator('#state[data-status="saved"]').wait_for(timeout=30000)
-            await page.wait_for_timeout(5000)
+            await page.wait_for_timeout(2500)
             print("saved:", (await page.locator("#values").inner_text()).split("\n"))
-            await page.click("#stop")
-            await page.locator("#start").wait_for(timeout=30000)
+            print("record:", re.sub(r".*/", "", await page.get_attribute("#record", "href") or ""))
+            seconds = time.monotonic() - sound.zero
+            start = max(0.0, opened - sound.zero - 1)
             video = page.video
             await ctx.close()
-            await video.save_as(out)
+            await video.save_as(WORK / "demo_raw.webm")
         finally:
             await browser.close()
+    sound.save(WORK / "demo.wav", seconds)
+    cut = ["-ss", f"{start:.2f}", "-t", f"{seconds - start:.2f}"]
+    await asyncio.to_thread(
+        subprocess.run,
+        ["ffmpeg", "-y", "-v", "error", *cut, "-i", str(WORK / "demo_raw.webm"), *cut, "-i",
+         str(WORK / "demo.wav"), "-c:v", "libx264", "-crf", "24", "-preset", "slow", "-pix_fmt",
+         "yuv420p", "-threads", "4", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out],
+        check=True, timeout=180,
+    )  # fmt: skip
+    print(f"{seconds - start:.0f} s, {Path(out).stat().st_size / 1e6:.1f} MB")
     return 0
 
 
