@@ -157,7 +157,7 @@ class EspoDriver:
             same = [i for i, n in enumerate(names) if n.lower() == value.lower()]
             if not same:
                 await box.fill("")
-                await box.press("Escape")
+                await box.blur()  # Escape would ask to leave the form
                 raise NoSuchCompany(names[:3])
             await found.nth(same[0]).click()
             return await self._value("company")
