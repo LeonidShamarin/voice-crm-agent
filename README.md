@@ -6,7 +6,7 @@ A voice agent that creates a contact in EspoCRM while you talk to it and watch t
 
 ![Demo: the agent fills the form, accepts a correction and saves](docs/demo.gif)
 
-You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. English and Ukrainian.
+You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. Company, city, country and a note are optional: they are filled when you mention them, and a new company is created only after your "yes". English and Ukrainian. The assistant on the page is a 3D android whose lips follow the voice; without a graphics card the page shows a simple drawing instead.
 
 **Live demo:** https://voice-crm-agent-271417283995.us-central1.run.app (English and Ukrainian, public EspoCRM demo, access code on request)
 
@@ -16,6 +16,7 @@ A language model is good at conversation and bad at promises: it can call "save"
 
 | Rule | How it is enforced |
 |---|---|
+| Nothing happens before you speak | a tool that the model calls during the greeting waits for the first word of the user |
 | No saving without consent | `save_contact` works only after the agent has spoken about the current form version (its name or a question) and the user has then said a clear "yes", or pressed Confirm; after a "no" a new read-back is needed |
 | "Yes, but change the name" is not a yes | only known words of agreement and the values on the screen count; any other word means "ask again" |
 | "Yes... no, wait" | saving waits until the microphone is quiet for about a second and the last words are in the transcript |
@@ -53,7 +54,7 @@ A simulated user talks to the running agent by voice or text, and the CRM's API 
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
 | From the end of a phrase to the first sound | median 2.3 s, 90% within 3.3 s (68 answers) |
 | Sound stops after an interruption | about 0.3 s (2 measurements) |
-| Unit tests | 316 |
+| Unit tests | 325 |
 | Driver and rules on a live EspoCRM | 13 of 13 checks |
 
 Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.

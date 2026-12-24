@@ -245,9 +245,8 @@ class EspoDriver:
             for field in EXTRA_FIELDS:
                 stored[field] = (await self._value(field)).strip()
             await page.locator(CANCEL).first.click()
-            await page.locator(
-                '.field[data-name="emailAddress"] [data-email-address], #main a[data-action="edit"]'
-            ).first.wait_for()
+            await page.wait_for_url(re.compile(rf"#Contact/view/{record_id}"))
+            await page.locator('.field[data-name="name"]').first.wait_for()
             return stored
         except PlaywrightError as e:
             raise CrmError("The saved record could not be opened for checking.") from e

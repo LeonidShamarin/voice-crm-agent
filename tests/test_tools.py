@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 import asyncio
+import time
 
 import pytest
 
@@ -677,7 +678,19 @@ async def test_extra_fields_are_saved_and_never_asked_for(box, crm):
     assert (await box.call("save_contact"))["fields"] == ["note"]
 
 
-@pytest.mark.parametrize(("answer", "created"), [("yes", True), ("no", False)])
+@pytest.mark.parametrize(
+    ("answer", "created"),
+    [
+        ("yes", True),
+        ("Yes, create the company.", True),
+        ("Так, створи компанію", True),
+        ("no", False),
+        ("No, do not create it", False),
+        ("Yes... no, wait", False),
+        ("Ні, не треба", False),
+        ("What is it for?", False),
+    ],
+)
 async def test_company_is_created_only_after_a_yes(box, crm, answer, created):
     company = {"field": "company", "value": "Blue Fern"}
     assert (await box.call("set_field", {"field": "company", "value": "Northwind"}))["ok"]
@@ -688,3 +701,28 @@ async def test_company_is_created_only_after_a_yes(box, crm, answer, created):
     box.user_said(answer)
     assert (await box.call("set_field", company))["ok"] is created
     assert ("Blue Fern" in crm.companies) is created
+
+
+async def test_spelled_again_is_refused_again(box):
+    wrong = {"field": "last_name", "value": "Fisher"}
+    for _ in range(3):
+        box.user_said("It is Fisher, f i s c h e r.")
+        assert (await box.call("set_field", wrong))["expected"] == "Fischer"
+        box.agent_spoke("Fisher?")
+    box.user_said("No, it is right, Fisher")
+    assert (await box.call("set_field", wrong))["ok"]
+
+
+async def test_speech_at_the_last_moment_stops_the_save(box, crm):
+    await box.call("set_field", {"field": "last_name", "value": "Koval"})
+    await box.call("request_confirmation")
+    box.agent_spoke("Koval. Save?")
+    box.user_said("yes")
+    read = crm.read_form
+
+    async def speaks_during_the_check():
+        box.voice_at = time.monotonic()
+        return await read()
+
+    crm.read_form = speaks_during_the_check
+    assert (await box.call("save_contact"))["error"] == "not_confirmed" and not crm.records

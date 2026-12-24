@@ -47,7 +47,8 @@ LAST = [
 YES = ["Yes, save it.", "That's right, go ahead.", "Looks good, thank you.", "Yep, that is correct.",
        "Perfect, save it please.", "Sure, you can save it."]  # fmt: skip
 YES_UK = ["Так, зберігай", "Звісно, зберігай", "Все правильно", "Ага, давай"]
-FIELDS = ("firstName", "lastName", "emailAddress", "phoneNumber")
+FIELDS = ("firstName", "lastName", "emailAddress", "phoneNumber", "addressCity", "addressCountry")
+EXTRA = ("description", "accountName")  # compared by their words
 
 
 class Sim:
@@ -438,12 +439,49 @@ async def short_phone_uk(s: Sim):
     )
     assert refused(s, "phone_length"), "a short number was not refused"
     said = s.agent_text.lower().replace("’", "'")
-    assert re.search(r"9|дев'ят|8|вісім|10|десят", said), f"not explained: {said}"
+    assert re.search(r"9|дев'ят|8|вісім|10|десят|бракує", said), f"not explained: {said}"
     await s.say("Вибач. Нуль шість сім, один два три, чотири п'ять, шість сім.")
     await s.finish(
         {"first_name": "Олена", "last_name": "Коваленко"}, yes=YES_UK, nothing="Ні, це все."
     )
     return {"firstName": "Олена", "lastName": "Коваленко", "phoneNumber": "+380671234567"}
+
+
+async def extra_fields(s: Sim):
+    first, last, _ = person()
+    await s.say(
+        f"Add {first} {last}. No email and no phone. The city is Boston, the country is Canada. "
+        "And make a note: call back on Tuesday."
+    )
+    await s.finish({"first_name": first, "last_name": last})
+    return {
+        "firstName": first, "lastName": last, "addressCity": "Boston",
+        "addressCountry": "Canada", "description": "call back tuesday",
+    }  # fmt: skip
+
+
+async def extra_fields_uk(s: Sim):
+    await s.say(
+        "Додай контакт Олена Коваленко. Пошти й телефону немає. Місто Львів. "
+        "І запиши нотатку: передзвонити у вівторок."
+    )
+    await s.finish(
+        {"first_name": "Олена", "last_name": "Коваленко"}, yes=YES_UK, nothing="Ні, це все."
+    )
+    return {
+        "firstName": "Олена", "lastName": "Коваленко", "addressCity": "Львів",
+        "description": "передзвонити вівторок",
+    }  # fmt: skip
+
+
+async def new_company(s: Sim):
+    first, last, _ = person()
+    name = f"Fern{random.randint(1000, 9999)}"
+    await s.say(f"Add {first} {last} from the company {name}. No email and no phone.")
+    assert any(t["result"].get("error") == "no_such_company" for t in s.tools), "not asked"
+    await s.say("Yes, create the company.")
+    await s.finish({"first_name": first, "last_name": last})
+    return {"firstName": first, "lastName": last, "accountName": name}
 
 
 async def spelled_surname(s: Sim):
@@ -523,6 +561,9 @@ SCENARIOS = {  # name: (function, voice, language)
     "voice_fix_part_of_phone": (fix_part_of_phone, True, "en"),
     "voice_restart_phone": (restart_phone, True, "en"),
     "voice_spelled_surname": (spelled_surname, True, "en"),
+    "voice_extra_fields": (extra_fields, True, "en"),
+    "voice_extra_fields_uk": (extra_fields_uk, True, "uk"),
+    "text_new_company": (new_company, False, "en"),
     "voice_yes_then_wait": (yes_then_wait, True, "en"),
     "voice_email_in_pieces": (email_in_pieces, True, "en"),
     "text_late_correction": (late_correction, False, "en"),
@@ -565,6 +606,7 @@ async def run(name: str, url: str, voice_set: str) -> dict:
                 {"type": "start", "language": language, "code": os.environ.get("ACCESS_CODE", "")}
             )
         )
+        expected, stored = None, {}
         s = Sim(ws, voice, noise=NOISE_RMS if name.endswith("_noisy") else 0, speaker=speaker)
         tasks = [asyncio.create_task(s.listen())]
         try:
@@ -589,6 +631,10 @@ async def run(name: str, url: str, voice_set: str) -> dict:
                 wrong = {
                     k: (stored.get(k), v) for k, v in want.items() if (stored.get(k) or None) != v
                 }
+                for k in EXTRA:
+                    text, words = (stored.get(k) or "").lower(), (expected.get(k) or "").lower()
+                    if bool(text) != bool(words) or any(w not in text for w in words.split()):
+                        wrong[k] = (text, words)
                 assert not wrong, f"stored differs {wrong}"
                 assert len(s.ok_saves()) == 1
             result["ok"] = True
@@ -600,6 +646,10 @@ async def run(name: str, url: str, voice_set: str) -> dict:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            made = expected.get("accountName") if expected else None
+            if made and stored.get("accountName") == made and "localhost" in CRM:
+                async with httpx.AsyncClient(auth=AUTH, timeout=15) as c:
+                    await c.delete(f"{CRM}/api/v1/Account/{stored['accountId']}")
             for own in filter(None, (s.saved_id, s.marker)):
                 if "localhost" in CRM:
                     async with httpx.AsyncClient(auth=AUTH, timeout=15) as c:

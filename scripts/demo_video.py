@@ -8,9 +8,11 @@ Needs ffmpeg. The user is a synthetic voice that speaks into a virtual microphon
 import array
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -18,11 +20,12 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "eval"))
-from playwright.async_api import async_playwright  # noqa: E402
+from playwright.async_api import Error, async_playwright  # noqa: E402
 from speech import speech  # noqa: E402
 
 WORK = Path(__file__).resolve().parents[1] / ".artifacts"
 RATE = 24000
+MAX_FRAMES = 6000
 # A microphone the script can speak into while the page is running.
 MICROPHONE = """
 navigator.mediaDevices.getUserMedia = async () => {
@@ -98,6 +101,43 @@ class Sound:
             w.writeframes(data.tobytes())
 
 
+class Film:
+    """Frames of the page with their times: sharper than the built-in video of Playwright."""
+
+    def __init__(self):
+        self.folder = WORK / "frames"
+        shutil.rmtree(self.folder, ignore_errors=True)
+        self.folder.mkdir(parents=True)
+        self.times: list[float] = []
+
+    async def start(self, page) -> None:
+        self.cdp = await page.context.new_cdp_session(page)
+        self.cdp.on("Page.screencastFrame", lambda e: asyncio.ensure_future(self._frame(e)))
+        await self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 88})
+
+    async def _frame(self, event) -> None:
+        with contextlib.suppress(Error):  # the page may be closing
+            await self.cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+        if len(self.times) < MAX_FRAMES:
+            name = self.folder / f"{len(self.times):05}.jpg"
+            self.times.append(time.monotonic())
+            name.write_bytes(base64.b64decode(event["data"]))
+
+    def write_list(self, begin: float, end: float) -> Path:
+        """A list for ffmpeg: every frame stays until the next one."""
+        first = max([i for i, t in enumerate(self.times) if t <= begin], default=0)
+        lines = []
+        for i in range(first, len(self.times)):
+            at = max(begin, self.times[i])
+            until = self.times[i + 1] if i + 1 < len(self.times) else end
+            if at >= end:
+                break
+            lines.append(f"file 'frames/{i:05}.jpg'\nduration {min(until, end) - at:.4f}\n")
+        path = WORK / "frames.txt"
+        path.write_text("".join(lines), encoding="utf-8")
+        return path
+
+
 async def main() -> int:
     url, out = sys.argv[1], sys.argv[2]
     voice = sys.argv[3] if len(sys.argv) > 3 else "en_GB-vctk-medium:p226"
@@ -109,14 +149,12 @@ async def main() -> int:
         "Yes, save it.",
     ]
     said = [await asyncio.to_thread(speech, x, voice) for x in lines]
-    size = {"width": 1360, "height": 720}
+    size = {"width": 1440, "height": 900}
     turns = [0]
     async with async_playwright() as p:
-        browser = await p.chromium.launch(channel="chromium", headless=True)
+        browser = await p.chromium.launch(channel="chromium", headless=True, args=["--enable-gpu"])
         try:
-            ctx = await browser.new_context(
-                viewport=size, record_video_dir=WORK, record_video_size=size, locale="en-US"
-            )
+            ctx = await browser.new_context(viewport=size, locale="en-US")
             await ctx.add_init_script(MICROPHONE)
             sound = Sound()
             page = await ctx.new_page()
@@ -128,10 +166,13 @@ async def main() -> int:
                     turns[0] += 1
 
             page.on("websocket", lambda ws: ws.on("framereceived", on_frame))
-            await page.goto(url)
+            await page.goto(url.rstrip("/") + "/?3d")
+            await page.wait_for_selector("#avatar.ready", timeout=30000)
+            film = Film()
+            await film.start(page)
             if code := os.environ.get("ACCESS_CODE"):
                 await page.fill("#code", code)
-            await page.wait_for_timeout(1500)
+            await page.wait_for_timeout(2500)
             opened = time.monotonic()
             await page.click("#start")
 
@@ -157,21 +198,22 @@ async def main() -> int:
             print("saved:", (await page.locator("#values").inner_text()).split("\n"))
             print("record:", re.sub(r".*/", "", await page.get_attribute("#record", "href") or ""))
             seconds = time.monotonic() - sound.zero
-            start = max(0.0, opened - sound.zero - 1)
-            video = page.video
-            await ctx.close()
-            await video.save_as(WORK / "demo_raw.webm")
+            start = max(0.0, opened - sound.zero - 2)
+            frames = film.write_list(sound.zero + start, sound.zero + seconds)
+            print("frames:", len(film.times))
         finally:
             await browser.close()
     sound.save(WORK / "demo.wav", seconds)
     cut = ["-ss", f"{start:.2f}", "-t", f"{seconds - start:.2f}"]
     await asyncio.to_thread(
         subprocess.run,
-        ["ffmpeg", "-y", "-v", "error", *cut, "-i", str(WORK / "demo_raw.webm"), *cut, "-i",
-         str(WORK / "demo.wav"), "-c:v", "libx264", "-crf", "24", "-preset", "slow", "-pix_fmt",
-         "yuv420p", "-threads", "4", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out],
-        check=True, timeout=180,
+        ["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(frames), *cut, "-i",
+         str(WORK / "demo.wav"), "-r", "25", "-c:v", "libx264", "-crf", "23", "-preset", "medium",
+         "-pix_fmt", "yuv420p", "-threads", "3", "-c:a", "aac", "-b:a", "96k", "-movflags",
+         "+faststart", out],
+        check=True, timeout=240,
     )  # fmt: skip
+    shutil.rmtree(film.folder, ignore_errors=True)
     print(f"{seconds - start:.0f} s, {Path(out).stat().st_size / 1e6:.1f} MB")
     return 0
 

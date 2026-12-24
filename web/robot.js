@@ -184,8 +184,8 @@ function bodyPaint() {
 }
 
 async function loadHead(url) {
-  const answer = await fetch(url); if (!answer.ok) throw new Error("no head");
-  const raw = await answer.arrayBuffer(), size = new DataView(raw).getUint32(0, true);
+  const get = async () => { const answer = await fetch(url); if (!answer.ok) throw new Error("no head"); return answer.arrayBuffer(); };
+  const raw = await get().catch(get), size = new DataView(raw).getUint32(0, true);
   const info = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, size))), base = 4 + size;
   const q = new Int16Array(raw, base + info.pos, info.n * 3), pos = Float32Array.from(q, (v) => v / info.q);
   const g = new T.BufferGeometry(); g.setAttribute("position", new T.BufferAttribute(pos, 3)); g.setAttribute("rest", new T.BufferAttribute(pos.slice(), 3));
@@ -221,6 +221,7 @@ function eyeTexture() {
 export async function createRobot(place, { force = false, tall = 76 } = {}) {
   const view = document.createElement("canvas");
   const renderer = new T.WebGLRenderer({ canvas: view, antialias: true, alpha: true, failIfMajorPerformanceCaveat: !force, powerPreference: "low-power" });
+  renderer.debug.onShaderError = () => { draw.broken = true; }; // the page then shows the flat drawing
   const stop = () => { renderer.dispose(); renderer.forceContextLoss(); };
   const gl = renderer.getContext(), more = gl.getExtension("WEBGL_debug_renderer_info");
   if (!force && /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(more ? more.UNMASKED_RENDERER_WEBGL : gl.RENDERER))) { stop(); throw new Error("no graphics card"); }
@@ -289,9 +290,10 @@ diffuseColor.rgb *= mix(0.05, 1.0, smoothstep(0.07, 0.15, abs(inFace + 0.1)));`,
   function resize() {
     const w = place.clientWidth, h = place.clientHeight; if (!w || !h || (w === width && h === height)) return;
     width = w; height = h; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(w, h, false);
-    const need = Math.max(h < 420 ? tall * 0.82 : tall, (58) / (w / h)); // the figure to the waist, shoulders always inside
+    const low = h < 200, need = low ? 36 : Math.max(h < 420 ? tall * 0.82 : tall, 58 / (w / h)); // the figure to the waist, shoulders always inside
+    if (low) camera.setViewOffset(w, h, -w * 0.2, 0, w, h); else camera.clearViewOffset(); // the face beside the caption
     camera.aspect = w / h; camera.position.set(0, 3, need / 2 / Math.tan((camera.fov * Math.PI) / 360)); camera.lookAt(0, 20 - need / 2, 0); camera.updateProjectionMatrix();
-    const far = camera.clone(); far.fov = Math.min(50, 34 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(-6, 0, 90); far.lookAt(-6, 0, -200); far.updateProjectionMatrix();
+    const far = camera.clone(); far.clearViewOffset(); far.fov = Math.min(50, 34 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(-6, 0, 90); far.lookAt(-6, 0, -200); far.updateProjectionMatrix();
     renderer.render(room, far);
     back.width = w; back.height = h; const c = back.getContext("2d");
     c.filter = `blur(${Math.max(1.5, h / 210)}px)`; c.drawImage(view, -8, -8, w + 16, h + 16);

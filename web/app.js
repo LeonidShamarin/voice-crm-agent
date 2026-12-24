@@ -7,21 +7,24 @@ const T = {
   en: {
     author: "Author: Leonid Shamarin", rights: "All rights reserved. Demo with made-up data.", licences: "3D model licences", startBig: "Start talking",
     start: "Start", stop: "Finish", micOn: "Microphone on", micOff: "Microphone off", code: "Access code", state: "Contact",
-    confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction", noCode: "Enter the access code.", cleared: "Cleared", login: "If a login page opens, just press the login button.",
+    confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction", noCode: "Enter the access code from the author.", cleared: "Cleared", login: "If a login page opens, just press the login button.",
     examplesLabel: "Try saying, or press to send as text:",
-    examples: ["Add Anna Koval, anna at example dot com, no phone", "Wait, the last name is Parker", "Which fields are required?", "Cancel, do not save"],
-    steps: ["Fill in", "Read back", "Saved"],
-    mode: { off: ["Voice assistant", "Press Start to talk"], listening: ["Listening", "Speak, pauses are fine"], hearing: ["I hear you", "Finish your phrase"], thinking: ["Thinking...", ""], speaking: ["Speaking", "You can interrupt"], muted: ["Microphone is off", "You can type"] },
-    intro: ["Add a contact to the CRM by voice", "Press Start and allow the microphone. You can also just type.", "Say who to add: \"Add Anna Koval, anna at example dot com\".", "Listen to the read-back. Interrupt at any moment to correct it.", "Say yes, and the contact is saved and checked in the CRM."],
+    examples: ["Add Anna Koval, anna at example dot com, no phone", "Wait, the last name is Parker", "Add a note: call back on Tuesday. The city is Lviv", "Which fields are required?", "Cancel, do not save"],
+    steps: ["Fill in", "Check", "Saved"],
+    mode: { opening: ["Connecting...", ""], off: ["Voice assistant", "Press Start to talk"], listening: ["Listening", "Speak, pauses are fine"], hearing: ["I hear you", "Finish your phrase"], thinking: ["Thinking...", ""], speaking: ["Speaking", "You can interrupt"], muted: ["Microphone is off", "You can type"] },
+    intro: ["Add a contact to a customer database (CRM) by voice", "Press Start and allow the microphone. You can also just type.", "Say who to add: \"Add Anna Koval, anna at example dot com\".", "Listen to the read-back. Interrupt at any moment to correct it.", "Say yes, and the contact is saved and checked in the CRM."],
     introNote: "Use made-up data only. Headphones are recommended.",
     status: { idle: "No form open", editing: "Not saved", confirming: "Waiting for your yes", saving: "Saving...", saved: "Saved and checked", unknown: "Result not confirmed" },
     fields: { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company: "Company", city: "City", country: "Country", note: "Note" },
-    opening_crm: "Opening the CRM...", ready: "Ready. Speak or type.", noMic: "No microphone access. You can type instead.",
+    opening_crm: "Opening the CRM...", ready: "Ready. Speak or type.", noMic: "The microphone is not available. Allow it in the browser's address bar, or just type below.",
     reserve: "The main voice is not available, the reserve one is on.", reconnect: "Reconnecting...",
     correction: "The agent spoke too early: the contact is not saved yet.",
     tools: { open_contact_form: "Opened the form", set_field: "Filled in", read_form: "Read the form", request_confirmation: "Asks to confirm", save_contact: "Saved and checked", cancel: "Discarded" },
     failed: "Not done", none: "none", save: "Save", over: { saved: "Saved and checked", unsure: "Check the CRM", not: "Ended, not saved", idle: "Ended" },
+    openCrm: "Open the CRM",
     problem: {
+      no_such_company: () => "not in the CRM yet",
+      duplicate: () => "a contact like this already exists",
       phone_characters: () => "only digits are possible", phone_country: () => "check the country code",
       phone_length: (r) => r.unfinished ? `${r.digits_so_far}… ${r.got} of ${r.expected} digits${r.prefix ? ` after ${r.prefix}` : ""}` : r.expected ? `${r.prefix ? `after ${r.prefix} ` : ""}there must be ${r.expected} digits, not ${r.got}` : "too few digits",
       phone_code: (r) => `${r.prefix} has no numbers that begin like this`,
@@ -29,27 +32,30 @@ const T = {
       email_ending: () => "check the ending, for example .com", email_dot: () => "a dot is in the wrong place",
       email_characters: () => "Latin letters, digits and . _ - only", email_domain_typo: (r) => `is it ${r.expected}?`,
     },
-    ended: { stopped: "Finished.", idle: "Finished: nobody spoke for a while.", session_limit: "Finished: the time limit is reached.", no_provider: "The voice service is not available now. Try again later.", crm_down: "The CRM does not open right now. Try again later.", busy: "Someone is using the demo. Try again in a few minutes.", bad_code: "Wrong access code.", bad_language: "This language is not available.", daily_limit: "Today's limit of sessions is reached.", error: "Something failed. Start again.", lost: "The connection is lost." },
+    ended: { stopped: "Finished.", idle: "Finished: nobody spoke for a while.", session_limit: "Finished: the time limit is reached.", no_provider: "The voice service is not available now. Try again later.", crm_down: "The CRM does not open right now. Try again later.", busy: "Someone is using the demo. Try again in a few minutes.", bad_code: "Wrong access code.", bad_language: "This language is not available.", daily_limit: "Today's limit of sessions is reached.", error: "Something failed. Start again.", lost: "The connection is lost. Check the internet and press Start." },
     notSaved: "The contact was not saved.", open: "Open in CRM", unsure: "It is not known whether the contact was saved: check the CRM.", finishing: "Finishing...",
   },
   uk: {
     author: "Автор: Leonid Shamarin", rights: "Усі права захищено. Демо з вигаданими даними.", licences: "Ліцензії 3D-моделі", startBig: "Почати розмову",
     start: "Почати", stop: "Завершити", micOn: "Мікрофон увімкнено", micOff: "Мікрофон вимкнено", code: "Код доступу", state: "Контакт",
-    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Напишіть...", noCode: "Введіть код доступу.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
+    confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Напишіть...", noCode: "Введіть код доступу, який дав автор.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
     examplesLabel: "Скажіть або натисніть, щоб надіслати текстом:",
-    examples: ["Додай Анну Коваль, пошта anna@example.com, телефону немає", "Стій, прізвище Шевченко", "Які поля обов'язкові?", "Скасуй, не зберігай"],
-    steps: ["Заповнення", "Зачитування", "Збережено"],
-    mode: { off: ["Голосова помічниця", "Натисніть \"Почати\""], listening: ["Слухаю", "Говоріть, паузи не заважають"], hearing: ["Чую вас", "Договоріть фразу"], thinking: ["Думаю...", ""], speaking: ["Говорю", "Можна перебити"], muted: ["Мікрофон вимкнено", "Можна писати"] },
-    intro: ["Додайте контакт у CRM голосом", "Натисніть \"Почати\" і дозвольте мікрофон. Можна й просто писати.", "Скажіть, кого додати: \"Додай Анну Коваль, anna на example крапка com\".", "Послухайте, що записано. Перебивайте й виправляйте будь-коли.", "Скажіть \"так\", і контакт буде збережено й перевірено в CRM."],
+    examples: ["Додай Анну Коваль, пошта anna@example.com, телефону немає", "Стій, прізвище Шевченко", "Додай нотатку: передзвонити у вівторок. Місто Львів", "Які поля обов'язкові?", "Скасуй, не зберігай"],
+    steps: ["Заповнення", "Перевірка", "Збережено"],
+    mode: { opening: ["З'єднуюся...", ""], off: ["Голосова помічниця", "Натисніть \"Почати\""], listening: ["Слухаю", "Говоріть, паузи не заважають"], hearing: ["Чую вас", "Договоріть фразу"], thinking: ["Думаю...", ""], speaking: ["Говорю", "Можна перебити"], muted: ["Мікрофон вимкнено", "Можна писати"] },
+    intro: ["Додайте контакт у базу клієнтів (CRM) голосом", "Натисніть \"Почати\" і дозвольте мікрофон. Можна й просто писати.", "Скажіть, кого додати: \"Додай Анну Коваль, anna на example крапка com\".", "Послухайте, що записано. Перебивайте й виправляйте будь-коли.", "Скажіть \"так\", і контакт буде збережено й перевірено в CRM."],
     introNote: "Використовуйте лише вигадані дані. Краще в навушниках.",
     status: { idle: "Форму не відкрито", editing: "Не збережено", confirming: "Чекає на ваше \"так\"", saving: "Зберігаю...", saved: "Збережено і перевірено", unknown: "Результат не підтверджено" },
     fields: { first_name: "Ім'я", last_name: "Прізвище", email: "Email", phone: "Телефон", company: "Компанія", city: "Місто", country: "Країна", note: "Нотатка" },
-    opening_crm: "Відкриваю CRM...", ready: "Готово. Говоріть або пишіть.", noMic: "Немає доступу до мікрофона. Можна писати текстом.",
+    opening_crm: "Відкриваю CRM...", ready: "Готово. Говоріть або пишіть.", noMic: "Мікрофон недоступний. Дозвольте його в адресному рядку браузера або просто пишіть нижче.",
     reserve: "Основний голос недоступний, увімкнено запасний.", reconnect: "Відновлюю з'єднання...",
     correction: "Агент поспішив: контакт ще не збережено.",
     tools: { open_contact_form: "Форму відкрито", set_field: "Заповнено", read_form: "Форму прочитано", request_confirmation: "Просить підтвердити", save_contact: "Збережено і перевірено", cancel: "Скасовано" },
     failed: "Не виконано", none: "немає", save: "Збереження", over: { saved: "Збережено і перевірено", unsure: "Перевірте в CRM", not: "Завершено, не збережено", idle: "Завершено" },
+    openCrm: "Відкрити CRM",
     problem: {
+      no_such_company: () => "такої компанії в CRM ще немає",
+      duplicate: () => "такий контакт уже є",
       phone_characters: () => "можливі лише цифри", phone_country: () => "перевірте код країни",
       phone_length: (r) => r.unfinished ? `${r.digits_so_far}… цифр${r.prefix ? ` після ${r.prefix}` : ""}: ${r.got} із ${String(r.expected).replaceAll("or", "або").replace("from", "від").replace("to", "до")}` : r.expected ? `${r.prefix ? `після ${r.prefix} ` : ""}має бути цифр: ${String(r.expected).replace("from", "від").replace("to", "до").replaceAll("or", "або")}, а не ${r.got}` : "замало цифр",
       phone_code: (r) => `у ${r.prefix} немає номерів із таким початком`,
@@ -57,17 +63,20 @@ const T = {
       email_ending: () => "перевірте закінчення, наприклад .com", email_dot: () => "крапка не на своєму місці",
       email_characters: () => "лише латинські літери, цифри та . _ -", email_domain_typo: (r) => `це ${r.expected}?`,
     },
-    ended: { stopped: "Завершено.", idle: "Завершено: довго ніхто не говорив.", session_limit: "Завершено: вичерпано ліміт часу.", no_provider: "Голосовий сервіс зараз недоступний. Спробуйте пізніше.", crm_down: "CRM зараз не відкривається. Спробуйте пізніше.", busy: "Демо зараз зайняте. Спробуйте за кілька хвилин.", bad_code: "Неправильний код доступу.", bad_language: "Ця мова недоступна.", daily_limit: "Вичерпано денний ліміт сесій.", error: "Сталася помилка. Почніть знову.", lost: "З'єднання втрачено." },
+    ended: { stopped: "Завершено.", idle: "Завершено: довго ніхто не говорив.", session_limit: "Завершено: вичерпано ліміт часу.", no_provider: "Голосовий сервіс зараз недоступний. Спробуйте пізніше.", crm_down: "CRM зараз не відкривається. Спробуйте пізніше.", busy: "Демо зараз зайняте. Спробуйте за кілька хвилин.", bad_code: "Неправильний код доступу.", bad_language: "Ця мова недоступна.", daily_limit: "Вичерпано денний ліміт сесій.", error: "Сталася помилка. Почніть знову.", lost: "З'єднання втрачено. Перевірте інтернет і натисніть \"Почати\"." },
     notSaved: "Контакт не збережено.", open: "Відкрити в CRM", unsure: "Невідомо, чи збережено контакт: перевірте в CRM.", finishing: "Завершую...",
   },
 };
 
+const MAIN = ["first_name", "last_name", "email", "phone"]; // the others are shown when they are filled
 let t = T.en, ws = null, ended = false, status = "idle", version = 0, session = 0, micStarting = false;
 let startedAt = -1e4, codeFromLink = false;
 let crmUrl = "", problems = {}, shown = {};
 let ctx = null, micStream = null, micNode = null, micOn = false;
 let mode = "", heardAt = -1e4, waitingSince = 0, meter = null, inLevel = null, outLevel = null, began = 0;
+let endReason = "", crmLogin = false;
 let outcome = ""; // how the last talk ended
+let opening = false; // the CRM and the voice service are not ready yet
 let finishing = false; // Finish was pressed, the server is closing the session
 let sound = { open: 0, wide: 0.5 };
 let turn = 0, nextTime = 0, playing = new Set(), frameUrl = null, bubble = null;
@@ -77,7 +86,7 @@ function labels() {
   document.documentElement.lang = $("language").value || "en";
   for (const id of ["start", "stop", "confirm", "cancel", "send", "examplesLabel", "author", "rights", "licences"]) $(id).textContent = t[id];
   showMic(); $("recordHint").textContent = t.login;
-  $("notice").textContent = outcome === "unsure" ? t.unsure : "";
+  $("notice").textContent = outcome ? endText() : "";
   $("code").placeholder = t.code; $("code").setAttribute("aria-label", t.code);
   $("text").placeholder = t.text; $("text").setAttribute("aria-label", t.text);
   $("stateLabel").textContent = t.state; showIntro();
@@ -89,6 +98,11 @@ function labels() {
   setMode(ctx ? mode : "off"); problems = {};
   showState(shown.values ? shown : { status, values: {} });
   if (outcome) { $("state").textContent = t.over[outcome]; $("decision").hidden = true; }
+}
+
+function endText() {
+  const tail = outcome === "unsure" ? ` ${t.unsure}` : outcome === "not" ? ` ${t.notSaved}` : "";
+  return (t.ended[endReason] || t.ended.error) + tail;
 }
 
 function showIntro() {
@@ -140,6 +154,7 @@ function flat() { $("avatar").classList.add("flat"); return createAvatar($("avat
 let frameAt = 0, slowFrames = 0;
 function watchSpeed(now) {
   const gap = now - frameAt; frameAt = now;
+  if (drawAvatar?.broken) { drawAvatar.stop(); drawAvatar = flat(); }
   if (!drawAvatar?.stop || gap > 3000) return; // a longer gap is a hidden tab
   slowFrames = gap > 120 ? slowFrames + 1 : Math.max(0, slowFrames - 0.5);
   if (slowFrames > 15 && location.search !== "?3d") { drawAvatar.stop(); drawAvatar = flat(); }
@@ -157,7 +172,7 @@ function tick() {
   const now = performance.now(), mic = micOn ? loudness(inLevel) : 0;
   if (mic > 0.03) heardAt = now;
   const hears = now - heardAt < 500, waits = waitingSince && now - waitingSince < 20000;
-  const next = playing.size || window.speechSynthesis?.speaking ? "speaking" : hears ? "hearing" : waits ? "thinking" : micOn ? "listening" : "muted";
+  const next = opening ? "opening" : playing.size || window.speechSynthesis?.speaking ? "speaking" : hears ? "hearing" : waits ? "thinking" : micOn ? "listening" : "muted";
   if (next !== mode) setMode(next);
   const level = Math.min(1, (playing.size ? loudness(outLevel) : mic) * 5);
   [...$("bars").children].forEach((bar, i) => { bar.style.transform = `scaleY(${(0.15 + level * [0.5, 0.8, 1, 0.8, 0.5][i]).toFixed(2)})`; });
@@ -178,7 +193,7 @@ function savingSound() {
 
 function showState(m) {
   if (m.status === "saving" && status !== "saving") savingSound();
-  if (["idle", "saved"].includes(m.status)) problems = {};
+  if (["idle", "confirming", "saved"].includes(m.status)) problems = {};
   const before = shown.values || {};
   status = m.status; shown = m; version = m.version ?? 0;
   $("state").textContent = t.status[status]; $("state").dataset.status = status;
@@ -191,9 +206,12 @@ function showState(m) {
     return item;
   }));
   const known = /^https?:\/\//.test(crmUrl) && /^\w+$/.test(m.record_id || "");
-  $("record").hidden = $("recordHint").hidden = !known; $("record").textContent = t.open;
+  const unknown = m.status === "unknown" && /^https?:\/\//.test(crmUrl);
+  $("record").hidden = !known && !unknown; $("record").textContent = known ? t.open : t.openCrm;
+  $("recordHint").hidden = $("record").hidden || !crmLogin;
+  if (unknown) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact`;
   if (known) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact/view/${m.record_id}`;
-  $("values").replaceChildren(...Object.entries(t.fields).map(([k, label]) => {
+  $("values").replaceChildren(...Object.entries(t.fields).filter(([k]) => MAIN.includes(k) || m.values[k] || problems[k]).map(([k, label]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
     dt.textContent = label; dd.textContent = m.values[k] || (["confirming", "saving", "saved"].includes(m.status) ? t.none : "");
     if (!m.values[k]) dd.className = "none";
@@ -204,6 +222,7 @@ function showState(m) {
     }
     const cell = document.createElement("div"); cell.append(dt, dd); return cell;
   }));
+  if (status === "confirming") $("decision").scrollIntoView({ block: "nearest" }); // the buttons must be seen
 }
 
 function line(kind, text, join = false) {
@@ -255,7 +274,7 @@ function onMessage(m) {
   else if (m.type === "interrupted") { turn = m.turn; stopSound(); bubble = null; }
   else if (m.type === "tool") {
     const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : "";
-    const why = ok ? "" : t.problem[m.result.problem]?.(m.result);
+    const why = ok ? "" : t.problem[m.result.problem || m.result.error]?.(m.result);
     if (m.name === "set_field" && m.args.field) {
       if (why) problems[m.args.field] = { text: why, unfinished: m.result.unfinished }; else if (ok) delete problems[m.args.field];
       if (shown.values) showState(shown);
@@ -263,7 +282,7 @@ function onMessage(m) {
     if (m.result.offer_typing) $("text").focus();
     const time = m.ms >= 100 ? ` · ${(m.ms / 1000).toFixed(1)} s` : "";
     const done = m.name === "set_field" && ok && !m.args.value ? `${t.cleared}: ${t.fields[m.args.field] || ""}` : `${t.tools[m.name] || m.name}${value}`;
-    line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2)}: ${why}` : `! ${t.failed}: ${m.name === "save_contact" ? t.save : t.tools[m.name] || m.name}${value}`);
+    line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2) || t.save}: ${why}` : `! ${t.failed}: ${m.name === "save_contact" ? t.save : t.tools[m.name] || m.name}${value}`);
     bubble = null;
   }
   else if (m.type === "say") {
@@ -272,7 +291,7 @@ function onMessage(m) {
     window.speechSynthesis?.speak(u);
   }
   else if (m.type === "status") $("notice").textContent = t[m.text] || "";
-  else if (m.type === "ready") { crmUrl = m.crm_url || ""; $("notice").textContent = t.ready; startMic(); }
+  else if (m.type === "ready") { crmUrl = m.crm_url || ""; crmLogin = !!m.crm_login; opening = false; $("notice").textContent = t.ready; startMic(); }
   else if (m.type === "provider") { if (m.name === "groq") $("notice").textContent = t.reserve; else if ($("notice").textContent === t.reconnect) $("notice").textContent = t.ready; }
   else if (m.type === "provider_lost") $("notice").textContent = t.reconnect;
   else if (m.type === "correction") { line("step bad", `! ${t.correction}`); bubble = null; }
@@ -325,11 +344,16 @@ function finish(reason) {
   ended = true;
   // After a lost connection a save may still be running on the server.
   const unsure = ["saving", "unknown"].includes(status) || (reason === "lost" && status === "confirming");
-  const tail = unsure ? ` ${t.unsure}` : ["editing", "confirming"].includes(status) ? ` ${t.notSaved}` : "";
   if (reason === "bad_code") { codeFromLink = false; sessionStorage.removeItem("code"); }
-  $("notice").textContent = (t.ended[reason] || t.ended.error) + tail;
   $("decision").hidden = true;
-  outcome = unsure ? "unsure" : tail ? "not" : status === "saved" ? "saved" : "idle"; $("state").textContent = t.over[outcome];
+  endReason = reason; opening = false;
+  outcome = unsure ? "unsure" : ["editing", "confirming"].includes(status) ? "not" : status === "saved" ? "saved" : "idle"; $("state").textContent = t.over[outcome];
+  $("notice").textContent = endText();
+  document.body.classList.toggle("result", Object.values(shown.values || {}).some(Boolean));
+  if (unsure && /^https?:\/\//.test(crmUrl) && $("record").hidden) {
+    $("record").textContent = t.openCrm; $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact`;
+    $("record").hidden = false; $("recordHint").hidden = !crmLogin;
+  }
   showIntro();
   stopMic(); stopSound(); live(false);
   $("notice").classList.toggle("bad", reason !== "stopped");
@@ -346,7 +370,7 @@ $("start").onclick = async () => {
   }
   const mine = ++session;
   startedAt = performance.now();
-  ended = finishing = false; outcome = ""; micStarting = false; turn = 0; bubble = null;
+  ended = finishing = false; opening = true; outcome = ""; micStarting = false; turn = 0; bubble = null;
   $("chat").replaceChildren(); $("frame").hidden = true; $("placeholder").hidden = false; $("placeholder").textContent = t.opening_crm; showState({ status: "idle", values: {} });
   live(true); $("stop").focus();
   ctx = new AudioContext(); // must be created by a click, otherwise the browser mutes it

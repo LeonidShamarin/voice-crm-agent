@@ -307,3 +307,10 @@ def test_not_an_objection():
 
 def test_first_name_is_not_an_earlier_contact():
     assert claims_saved("The contact is saved with the first name Anna.", ("Koval",))
+
+
+def test_ukrainian_words_for_the_at_sign():
+    assert clean_value("email", "marko7 равлик ukr.net") == "marko7@ukr.net"
+    for wrong in ("marko7@ravlyk.net", "marko@sobaka.ukr.net"):
+        with pytest.raises(ValueError, match="mean the @ sign"):
+            clean_value("email", wrong)
