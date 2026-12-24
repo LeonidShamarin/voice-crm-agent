@@ -250,6 +250,9 @@ def test_there_is_no_delete_tool():
         "request_confirmation",
         "save_contact",
         "cancel",
+        "find_contact",
+        "edit_contact",
+        "set_reminder",
     }
 
 

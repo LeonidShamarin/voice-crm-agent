@@ -67,6 +67,7 @@ button.primary:not(:disabled):hover { filter: brightness(1.1); }
 #steps .done { border-color: var(--ok); color: var(--ok); }
 #steps .now { border-color: var(--accent); color: var(--text); font-weight: 600; }
 dd.none { color: var(--muted); }
+dd s { color: var(--muted); }
 .fresh { animation: fresh 1.6s ease-out; border-radius: 4px; }
 @keyframes fresh { from { background: color-mix(in srgb, var(--accent) 35%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .fresh { animation: none; } #bars i { transition: none; } }

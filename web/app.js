@@ -6,23 +6,25 @@ const $ = (id) => document.getElementById(id);
 const T = {
   en: {
     author: "Author: Leonid Shamarin", rights: "All rights reserved. Demo with made-up data.", licences: "3D model licences", startBig: "Start talking",
-    start: "Start", stop: "Finish", micOn: "Microphone on", micOff: "Microphone off", code: "Access code", state: "Contact",
+    start: "Start", stop: "Finish", micOn: "Microphone on", micOff: "Microphone off", code: "Access code", state: { new: "Contact", edit: "Changing a contact", reminder: "Reminder" },
     confirm: "Confirm and save", cancel: "Cancel", send: "Send", text: "Type a message or a correction", noCode: "Enter the access code from the author.", cleared: "Cleared", login: "If a login page opens, just press the login button.",
     examplesLabel: "Try saying, or press to send as text:",
-    examples: ["Add Anna Koval, anna at example dot com, no phone", "Wait, the last name is Parker", "Add a note: call back on Tuesday. The city is Lviv", "Which fields are required?", "Cancel, do not save"],
+    examples: ["Add Anna Koval, anna at example dot com, no phone", "Wait, the last name is Parker", "Find Emma Anderson and change the city to Lviv", "Remind me to call Emma Anderson tomorrow at 15:00", "Cancel, do not save"],
     steps: ["Fill in", "Check", "Saved"],
     mode: { opening: ["Connecting...", ""], off: ["Voice assistant", "Press Start to talk"], listening: ["Listening", "Speak, pauses are fine"], hearing: ["I hear you", "Finish your phrase"], thinking: ["Thinking...", ""], speaking: ["Speaking", "You can interrupt"], muted: ["Microphone is off", "You can type"] },
-    intro: ["Add a contact to a customer database (CRM) by voice", "Press Start and allow the microphone. You can also just type.", "Say who to add: \"Add Anna Koval, anna at example dot com\".", "Listen to the read-back. Interrupt at any moment to correct it.", "Say yes, and the contact is saved and checked in the CRM."],
+    intro: ["Work with a customer database (CRM) by voice", "Press Start and allow the microphone. You can also just type.", "Add, find or change a contact, or set a reminder: \"Remind me to call Anna Koval tomorrow at three\".", "Listen to the read-back. Interrupt at any moment to correct it.", "Say yes, and it is saved and checked in the CRM."],
     introNote: "Use made-up data only. Headphones are recommended.",
     status: { idle: "No form open", editing: "Not saved", confirming: "Waiting for your yes", saving: "Saving...", saved: "Saved and checked", unknown: "Result not confirmed" },
     fields: { first_name: "First name", last_name: "Last name", email: "Email", phone: "Phone", company: "Company", city: "City", country: "Country", note: "Note" },
+    reminder: { contact: "Contact", task: "What to do", date: "Date", time: "Time" }, found: "Found", nobody: "Nothing found",
     opening_crm: "Opening the CRM...", ready: "Ready. Speak or type.", noMic: "The microphone is not available. Allow it in the browser's address bar, or just type below.",
     reserve: "The main voice is not available, the reserve one is on.", reconnect: "Reconnecting...",
-    correction: "The agent spoke too early: the contact is not saved yet.",
-    tools: { open_contact_form: "Opened the form", set_field: "Filled in", read_form: "Read the form", request_confirmation: "Asks to confirm", save_contact: "Saved and checked", cancel: "Discarded" },
+    correction: "The agent spoke too early: it is not saved yet.",
+    tools: { open_contact_form: "Opened the form", set_field: "Filled in", read_form: "Read the form", request_confirmation: "Asks to confirm", save_contact: "Saved and checked", cancel: "Discarded", find_contact: "Search", edit_contact: "Opened for changes", set_reminder: "Reminder" },
     failed: "Not done", none: "none", save: "Save", over: { saved: "Saved and checked", unsure: "Check the CRM", not: "Ended, not saved", idle: "Ended" },
     openCrm: "Open the CRM",
     problem: {
+      reminder_day: (r) => `is it ${r.expected}?`, reminder_past: () => "this time has already passed", reminder_hour: () => "morning or evening?", nothing_changed: () => "nothing is changed yet",
       no_such_company: () => "not in the CRM yet",
       duplicate: () => "a contact like this already exists",
       phone_characters: () => "only digits are possible", phone_country: () => "check the country code",
@@ -33,27 +35,29 @@ const T = {
       email_characters: () => "Latin letters, digits and . _ - only", email_domain_typo: (r) => `is it ${r.expected}?`,
     },
     ended: { stopped: "Finished.", idle: "Finished: nobody spoke for a while.", session_limit: "Finished: the time limit is reached.", no_provider: "The voice service is not available now. Try again later.", crm_down: "The CRM does not open right now. Try again later.", busy: "Someone is using the demo. Try again in a few minutes.", bad_code: "Wrong access code.", bad_language: "This language is not available.", daily_limit: "Today's limit of sessions is reached.", error: "Something failed. Start again.", lost: "The connection is lost. Check the internet and press Start." },
-    notSaved: "The contact was not saved.", open: "Open in CRM", unsure: "It is not known whether the contact was saved: check the CRM.", finishing: "Finishing...",
+    notSaved: "The last data was not saved.", open: "Open in CRM", unsure: "It is not known whether the data was saved: check the CRM.", finishing: "Finishing...",
   },
   uk: {
     author: "Автор: Leonid Shamarin", rights: "Усі права захищено. Демо з вигаданими даними.", licences: "Ліцензії 3D-моделі", startBig: "Почати розмову",
-    start: "Почати", stop: "Завершити", micOn: "Мікрофон увімкнено", micOff: "Мікрофон вимкнено", code: "Код доступу", state: "Контакт",
+    start: "Почати", stop: "Завершити", micOn: "Мікрофон увімкнено", micOff: "Мікрофон вимкнено", code: "Код доступу", state: { new: "Контакт", edit: "Зміна контакту", reminder: "Нагадування" },
     confirm: "Підтвердити і зберегти", cancel: "Скасувати", send: "Надіслати", text: "Напишіть...", noCode: "Введіть код доступу, який дав автор.", cleared: "Очищено", login: "Якщо відкриється сторінка входу, просто натисніть кнопку входу.",
     examplesLabel: "Скажіть або натисніть, щоб надіслати текстом:",
-    examples: ["Додай Анну Коваль, пошта anna@example.com, телефону немає", "Стій, прізвище Шевченко", "Додай нотатку: передзвонити у вівторок. Місто Львів", "Які поля обов'язкові?", "Скасуй, не зберігай"],
+    examples: ["Додай Анну Коваль, пошта anna@example.com, телефону немає", "Стій, прізвище Шевченко", "Знайди Emma Anderson і зміни місто на Львів", "Нагадай зателефонувати Emma Anderson завтра о 15:00", "Скасуй, не зберігай"],
     steps: ["Заповнення", "Перевірка", "Збережено"],
     mode: { opening: ["З'єднуюся...", ""], off: ["Голосова помічниця", "Натисніть \"Почати\""], listening: ["Слухаю", "Говоріть, паузи не заважають"], hearing: ["Чую вас", "Договоріть фразу"], thinking: ["Думаю...", ""], speaking: ["Говорю", "Можна перебити"], muted: ["Мікрофон вимкнено", "Можна писати"] },
-    intro: ["Додайте контакт у базу клієнтів (CRM) голосом", "Натисніть \"Почати\" і дозвольте мікрофон. Можна й просто писати.", "Скажіть, кого додати: \"Додай Анну Коваль, anna на example крапка com\".", "Послухайте, що записано. Перебивайте й виправляйте будь-коли.", "Скажіть \"так\", і контакт буде збережено й перевірено в CRM."],
+    intro: ["Працюйте з базою клієнтів (CRM) голосом", "Натисніть \"Почати\" і дозвольте мікрофон. Можна й просто писати.", "Додайте, знайдіть чи змініть контакт або поставте нагадування: \"Нагадай зателефонувати Анні Коваль завтра о третій\".", "Послухайте, що записано. Перебивайте й виправляйте будь-коли.", "Скажіть \"так\", і все буде збережено й перевірено в CRM."],
     introNote: "Використовуйте лише вигадані дані. Краще в навушниках.",
     status: { idle: "Форму не відкрито", editing: "Не збережено", confirming: "Чекає на ваше \"так\"", saving: "Зберігаю...", saved: "Збережено і перевірено", unknown: "Результат не підтверджено" },
     fields: { first_name: "Ім'я", last_name: "Прізвище", email: "Email", phone: "Телефон", company: "Компанія", city: "Місто", country: "Країна", note: "Нотатка" },
+    reminder: { contact: "Контакт", task: "Що зробити", date: "Дата", time: "Час" }, found: "Знайдено", nobody: "Нічого не знайдено",
     opening_crm: "Відкриваю CRM...", ready: "Готово. Говоріть або пишіть.", noMic: "Мікрофон недоступний. Дозвольте його в адресному рядку браузера або просто пишіть нижче.",
     reserve: "Основний голос недоступний, увімкнено запасний.", reconnect: "Відновлюю з'єднання...",
-    correction: "Агент поспішив: контакт ще не збережено.",
-    tools: { open_contact_form: "Форму відкрито", set_field: "Заповнено", read_form: "Форму прочитано", request_confirmation: "Просить підтвердити", save_contact: "Збережено і перевірено", cancel: "Скасовано" },
+    correction: "Агент поспішив: ще не збережено.",
+    tools: { open_contact_form: "Форму відкрито", set_field: "Заповнено", read_form: "Форму прочитано", request_confirmation: "Просить підтвердити", save_contact: "Збережено і перевірено", cancel: "Скасовано", find_contact: "Пошук", edit_contact: "Відкрито для змін", set_reminder: "Нагадування" },
     failed: "Не виконано", none: "немає", save: "Збереження", over: { saved: "Збережено і перевірено", unsure: "Перевірте в CRM", not: "Завершено, не збережено", idle: "Завершено" },
     openCrm: "Відкрити CRM",
     problem: {
+      reminder_day: () => "уточнюю день", reminder_past: () => "цей час уже минув", reminder_hour: () => "ранок чи вечір?", nothing_changed: () => "ще нічого не змінено",
       no_such_company: () => "такої компанії в CRM ще немає",
       duplicate: () => "такий контакт уже є",
       phone_characters: () => "можливі лише цифри", phone_country: () => "перевірте код країни",
@@ -64,7 +68,7 @@ const T = {
       email_characters: () => "лише латинські літери, цифри та . _ -", email_domain_typo: (r) => `це ${r.expected}?`,
     },
     ended: { stopped: "Завершено.", idle: "Завершено: довго ніхто не говорив.", session_limit: "Завершено: вичерпано ліміт часу.", no_provider: "Голосовий сервіс зараз недоступний. Спробуйте пізніше.", crm_down: "CRM зараз не відкривається. Спробуйте пізніше.", busy: "Демо зараз зайняте. Спробуйте за кілька хвилин.", bad_code: "Неправильний код доступу.", bad_language: "Ця мова недоступна.", daily_limit: "Вичерпано денний ліміт сесій.", error: "Сталася помилка. Почніть знову.", lost: "З'єднання втрачено. Перевірте інтернет і натисніть \"Почати\"." },
-    notSaved: "Контакт не збережено.", open: "Відкрити в CRM", unsure: "Невідомо, чи збережено контакт: перевірте в CRM.", finishing: "Завершую...",
+    notSaved: "Останні дані не збережено.", open: "Відкрити в CRM", unsure: "Невідомо, чи збережено дані: перевірте в CRM.", finishing: "Завершую...",
   },
 };
 
@@ -89,7 +93,7 @@ function labels() {
   $("notice").textContent = outcome ? endText() : "";
   $("code").placeholder = t.code; $("code").setAttribute("aria-label", t.code);
   $("text").placeholder = t.text; $("text").setAttribute("aria-label", t.text);
-  $("stateLabel").textContent = t.state; showIntro();
+  showIntro();
   $("chips").replaceChildren(...t.examples.map((text) => {
     const chip = document.createElement("button");
     chip.type = "button"; chip.textContent = text; chip.onclick = () => say(text);
@@ -196,6 +200,8 @@ function showState(m) {
   if (["idle", "confirming", "saved"].includes(m.status)) problems = {};
   const before = shown.values || {};
   status = m.status; shown = m; version = m.version ?? 0;
+  const kind = m.form || "new", was = m.was || {}, names = kind === "reminder" ? t.reminder : t.fields;
+  $("stateLabel").textContent = t.state[kind];
   $("state").textContent = t.status[status]; $("state").dataset.status = status;
   $("decision").hidden = status !== "confirming";
   const step = { editing: 0, confirming: 1, saving: 2, unknown: 2, saved: 3 }[status] ?? -1;
@@ -209,13 +215,16 @@ function showState(m) {
   const unknown = m.status === "unknown" && /^https?:\/\//.test(crmUrl);
   $("record").hidden = !known && !unknown; $("record").textContent = known ? t.open : t.openCrm;
   $("recordHint").hidden = $("record").hidden || !crmLogin;
-  if (unknown) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact`;
-  if (known) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#Contact/view/${m.record_id}`;
-  $("values").replaceChildren(...Object.entries(t.fields).filter(([k]) => MAIN.includes(k) || m.values[k] || problems[k]).map(([k, label]) => {
+  if (unknown) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#${kind === "reminder" ? "Task" : "Contact"}`;
+  if (known) $("record").href = `${crmUrl.replace(/\/+$/, "")}/#${kind === "reminder" ? "Task" : "Contact"}/view/${m.record_id}`;
+  $("values").replaceChildren(...Object.entries(names).filter(([k]) => kind === "reminder" || MAIN.includes(k) || was[k] || m.values[k] || problems[k]).map(([k, label]) => {
     const dt = document.createElement("dt"), dd = document.createElement("dd");
-    dt.textContent = label; dd.textContent = m.values[k] || (["confirming", "saving", "saved"].includes(m.status) ? t.none : "");
+    dt.textContent = label; dd.textContent = (k === "date" ? longDate(m.values[k]) : m.values[k]) || (["confirming", "saving", "saved"].includes(m.status) ? t.none : "");
     if (!m.values[k]) dd.className = "none";
     if (m.values[k] && m.values[k] !== before[k]) dd.className = "fresh";
+    if (was[k] !== undefined && was[k] !== (m.values[k] || "")) { // a change of a stored contact
+      const old = document.createElement("s"); old.textContent = was[k] || t.none; dd.prepend(old, " → "); dd.classList.add("changed");
+    }
     if (problems[k]) {
       const why = document.createElement("span");
       why.className = problems[k].unfinished ? "problem unfinished" : "problem"; why.textContent = problems[k].text; dd.append(why);
@@ -223,6 +232,11 @@ function showState(m) {
     const cell = document.createElement("div"); cell.append(dt, dd); return cell;
   }));
   if (status === "confirming") $("decision").scrollIntoView({ block: "nearest" }); // the buttons must be seen
+}
+
+function longDate(day) {
+  if (!day) return "";
+  return new Date(`${day}T12:00`).toLocaleDateString($("language").value || "en", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
 function line(kind, text, join = false) {
@@ -273,15 +287,16 @@ function onMessage(m) {
   else if (m.type === "turn_done") { bubble = null; if (performance.now() - waitingSince > 800) waitingSince = 0; }
   else if (m.type === "interrupted") { turn = m.turn; stopSound(); bubble = null; }
   else if (m.type === "tool") {
-    const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : "";
+    const ok = m.result.ok, value = m.name === "set_field" ? `: ${t.fields[m.args.field] || ""} = ${m.args.value ?? ""}` : m.name === "find_contact" ? `: ${m.args.query ?? ""}` : m.name === "set_reminder" ? `: ${m.args.text ?? ""}` : "";
     const why = ok ? "" : t.problem[m.result.problem || m.result.error]?.(m.result);
     if (m.name === "set_field" && m.args.field) {
       if (why) problems[m.args.field] = { text: why, unfinished: m.result.unfinished }; else if (ok) delete problems[m.args.field];
       if (shown.values) showState(shown);
     }
     if (m.result.offer_typing) $("text").focus();
+    const people = m.result.found?.length ? `. ${t.found}: ${m.result.found.map((x) => x.name).join(", ")}` : m.result.found ? `. ${t.nobody}` : "";
     const time = m.ms >= 100 ? ` · ${(m.ms / 1000).toFixed(1)} s` : "";
-    const done = m.name === "set_field" && ok && !m.args.value ? `${t.cleared}: ${t.fields[m.args.field] || ""}` : `${t.tools[m.name] || m.name}${value}`;
+    const done = m.name === "set_field" && ok && !m.args.value ? `${t.cleared}: ${t.fields[m.args.field] || ""}` : `${t.tools[m.name] || m.name}${value}${people}`;
     line(ok || m.result.unfinished ? "step" : "step bad", ok ? `✓ ${done}${time}` : m.result.unfinished ? `… ${why}` : why ? `! ${value.slice(2) || t.save}: ${why}` : `! ${t.failed}: ${m.name === "save_contact" ? t.save : t.tools[m.name] || m.name}${value}`);
     bubble = null;
   }
@@ -382,7 +397,7 @@ $("start").onclick = async () => {
   if (ended || mine !== session) return;
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws = socket; socket.binaryType = "arraybuffer";
-  socket.onopen = () => send({ type: "start", language: $("language").value, code: $("code").value.trim() });
+  socket.onopen = () => send({ type: "start", language: $("language").value, code: $("code").value.trim(), utc_offset: -new Date().getTimezoneOffset() });
   socket.onmessage = (e) => { if (ws !== socket) return; typeof e.data === "string" ? onMessage(JSON.parse(e.data)) : onBinary(e.data); };
   socket.onclose = () => { if (ws === socket) finish("lost"); };
 };

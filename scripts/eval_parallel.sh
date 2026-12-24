@@ -24,7 +24,7 @@ for i in 0 1 2 3 4; do
 done
 for i in 0 1 2 3 4; do
   [ -n "${LISTS[$i]}" ] || continue
-  timeout 280 nice -n 10 $P eval/run_eval.py --url "http://127.0.0.1:$((7871 + i))" --only "${LISTS[$i]}" --out ".artifacts/eval_${R}_$i.json" 2>&1 | sed -u '/platform independent/d' & jobs_+=($!)
+  timeout "${LIMIT:-280}" nice -n 10 $P eval/run_eval.py --url "http://127.0.0.1:$((7871 + i))" --only "${LISTS[$i]}" --out ".artifacts/eval_${R}_$i.json" 2>&1 | sed -u '/platform independent/d' & jobs_+=($!)
 done
 for j in "${jobs_[@]}"; do wait "$j" || failed=1; done
 wanted=$(IFS=,; echo "${LISTS[*]}" | tr ',' '\n' | grep -c .)

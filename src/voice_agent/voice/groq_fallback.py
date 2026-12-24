@@ -120,7 +120,7 @@ class GroqFallback:
     async def run(self, talk: Conversation) -> None:
         if not self._keys:
             raise ProviderUnavailable("no Groq key")
-        system = system_prompt(talk.language, self._country_code)
+        system = system_prompt(talk.language, self._country_code, talk.toolbox.now())
         self._history = [{"role": "system", "content": system}]
         detector = SpeechDetector()
         interrupted = asyncio.Event()

@@ -4,6 +4,7 @@
 import asyncio
 import contextlib
 from collections.abc import Callable
+from datetime import datetime
 
 from google import genai
 from google.genai import types
@@ -16,14 +17,14 @@ LANGUAGE_CODES = {"en": "en-US", "uk": "uk-UA"}
 CONNECT_TIMEOUT_S = 12
 
 
-def live_config(language: str, country_code: str) -> dict:
+def live_config(language: str, country_code: str, now: datetime | None = None) -> dict:
     # BLOCKING needs the default (minimal) thinking level, so thinking_config is left out.
     # Without a hint a short or accented phrase may be taken for some third language.
     spoken = sorted(LANGUAGE_CODES.values(), key=lambda code: code != LANGUAGE_CODES[language])
     functions = [{**t, "behavior": "BLOCKING"} for t in TOOL_SPECS]
     return {
         "response_modalities": ["AUDIO"],
-        "system_instruction": system_prompt(language, country_code),
+        "system_instruction": system_prompt(language, country_code, now),
         "tools": [{"function_declarations": functions}],
         "input_audio_transcription": {"language_codes": spoken},
         "output_audio_transcription": {},
@@ -53,7 +54,8 @@ class GeminiLive:
         """Talk until the connection ends. Always raises ProviderUnavailable or is cancelled."""
         client = self._client_factory(api_key=self._key, http_options={"api_version": "v1beta"})
         connection = client.aio.live.connect(
-            model=self.name, config=live_config(talk.language, self._country_code)
+            model=self.name,
+            config=live_config(talk.language, self._country_code, talk.toolbox.now()),
         )
         try:
             async with asyncio.timeout(CONNECT_TIMEOUT_S):

@@ -25,12 +25,15 @@ _FILLER = {
     "want", "would", "like", "to", "hmm", "mm", "huh", "me", "саме",
     "його", "її", "це", "цей", "все", "усе", "будь", "ласка", "дякую", "контакт", "запис", "дані",
     "правильні", "і", "й", "та", "можна", "можеш", "можете", "я", "ну", "чудово", "супер",
+    "set", "remind", "on", "at", "нагадай", "нагадайте", "встанови", "встановіть", "у", "в", "на", "о",
+    "reminder", "task", "changes", "update", "нагадування", "завдання", "постав", "поставте",
     "ем", "гм", "добрий", "додай", "додайте", "додавай", "створюй", "створюйте", "створи", "створіть",
 }  # fmt: skip
 _NEGATION = {"no", "not", "don't", "never", "ні", "не", "нет"}
 _QUESTION = re.compile(r"(?:is|are|do (?:you|i|we)|does|can|could|should|shall|will|did|чи)\b")
 _UNFINISHED = {
     "and", "but", "or", "so", "add", "to", "the", "i", "i'm", "we", "let's", "would", "like", "want",
+    "on", "at", "у", "в", "на", "о", "remind", "set",
     "that's", "it's", "can", "just", "for", "very", "і", "й", "та", "але", "або", "я", "ну", "це",
 }  # fmt: skip
 # "Yes, the number is correct" is a yes. "Yes, the number..." is the beginning of a correction.
@@ -50,9 +53,14 @@ _NOT_A_YES = re.compile(
 )
 
 
+# "Збережи зміни" is "save the changes", but "зміни" alone is "change it".
+_SAVE_CHANGES = re.compile(r"(?<!\w)(збере\w*|зберіг\w*|зберіга\w*) (?:ці |всі |усі )?зміни(?!\w)")
+
+
 def _words(text: str) -> list[str]:
     text = text.lower().replace("’", "'").replace("ʼ", "'")
-    return re.findall(r"[^\W_](?:[^\W_]|')*", text)
+    text = _SAVE_CHANGES.sub(r"\1", text)
+    return re.findall(r"\d{1,2}:\d{2}|[^\W_](?:[^\W_]|')*", text)
 
 
 def has_objection(text: str, known: str = "", strict: bool = False) -> bool:
@@ -66,7 +74,7 @@ def has_objection(text: str, known: str = "", strict: bool = False) -> bool:
         | _FILLER
         | (set() if strict else _FIELD_WORDS)
         | _RIGHT
-        | (set(_words(known)) - _NEGATION)
+        | (set(_words(known)) - _NEGATION - _AGAINST)
     )
     return any(w not in allowed for w in _words(text))
 
@@ -159,13 +167,20 @@ _ONE_FIELD = re.compile(
     r"\b(?:number|phone|email|address|name|surname)\b|(?<!\w)(?:номер|телефон|пошт|адрес|ім.я|прізвищ)",
     re.IGNORECASE,
 )
-_CONTACT = re.compile(r"\b(?:contact|record)|(?<!\w)(?:контакт|запис)", re.IGNORECASE)
+_CONTACT = re.compile(
+    r"\b(?:contact|record)|(?<!\w)(?:контакт|запис)|\b(?:reminder|task|changes)\b|(?<!\w)(?:нагадуван|завдан|зміни)",
+    re.IGNORECASE,
+)
 _CLAIM = re.compile(
-    r"\b(?:(?:is|was|been|it's|have|has|i've|successfully|now)\s+(?:\w+\s+){0,2}?"
+    r"\b(?:(?:is|are|was|were|been|it's|have|has|i've|successfully|now)\s+(?:\w+\s+){0,2}?"
     r"(?:saved|created|stored)|contact (?:is|was|has been) (?:now )?added|(?:saved|created) (?:the|your|a) (?:\w+\s+)?contact|all saved)\b"
     r"|^saved(?=[.!]|$)|\bcontact saved\b|\bi (?:just |have |'ve )?(?:saved|added) (?:it|him|her|the contact|your contact)\b"
     r"|\bi've (?:just )?(?:saved|added) (?:it|him|her|the contact|your contact)\b"
     r"|\badded (?:\w+ ){1,3}to (?:the |your )?(?:crm|contacts)\b"
+    r"|\b(?:contact|record)(?: is| was| has been)(?: now| successfully)? (?:updated|changed)\b"
+    r"|\breminder(?: [^.?!,]{1,60}?)?(?: is| was| has been|'s)(?: now| all)? (?:set|added|saved|created|scheduled)\b|\bi(?:'ve| have)? (?:set|scheduled|added) (?:the|your|a) reminder\b"
+    r"|\bi(?:'ve| have)? updated the contact\b"
+    r"|(?<!\w)(?:контакт (?:успішно |вже )?(?:оновлено|змінено)|нагадування (?:успішно |вже )?(?:поставлено|встановлено|додано)|оновила контакт|поставила нагадування)(?!\w)"
     r"|(?<!\w)(?:контакт (?:успішно |вже )?додано|збережено|створено|збережений|створений|зберіг|зберегла|створив|створила)(?!\w)",
     re.IGNORECASE,
 )

@@ -10,6 +10,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -52,6 +53,13 @@ CSP = (
     "default-src 'self'; img-src 'self' blob:; connect-src 'self' ws: wss:; "
     "style-src 'self'; script-src 'self'; worker-src 'self'; frame-ancestors 'none'"
 )
+
+
+def user_clock(minutes: object) -> Callable[[], datetime]:
+    """The time on the user's own clock. minutes is the difference from UTC, sent by the page."""
+    known = isinstance(minutes, int | float) and abs(minutes) <= 14 * 60
+    zone = timezone(timedelta(minutes=int(minutes))) if known else UTC
+    return lambda: datetime.now(zone).replace(tzinfo=None)
 
 
 class BrowserPool:
@@ -203,7 +211,7 @@ def create_app(
         async with busy:
             day["count"] += 1
             try:
-                await session(ws, hello["language"])
+                await session(ws, hello["language"], user_clock(hello.get("utc_offset")))
             except (WebSocketDisconnect, ConnectionError):
                 pass
             with contextlib.suppress(RuntimeError, WebSocketDisconnect):
@@ -230,7 +238,7 @@ def create_app(
             return None
         return hello
 
-    async def session(ws: WebSocket, language: str) -> None:
+    async def session(ws: WebSocket, language: str, now) -> None:
         outbox = Outbox(ws.send_text, ws.send_bytes)
         watch = Watch(s.session_limit_s, s.idle_limit_s)
 
@@ -254,7 +262,10 @@ def create_app(
                     await emit("ended", reason="crm_down")
                     return
                 toolbox = ToolBox(
-                    crm, emit, country_code=usual_code(language, s.default_country_code)
+                    crm,
+                    emit,
+                    country_code=usual_code(language, s.default_country_code),
+                    now=now,
                 )
                 talk = Conversation(toolbox, emit, outbox.audio, language)
                 await emit("ready", crm_url=s.crm_link, crm_login=not s.crm_username)

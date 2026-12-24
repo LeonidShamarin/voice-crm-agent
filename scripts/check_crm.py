@@ -8,6 +8,7 @@ import asyncio
 import os
 import sys
 import uuid
+from datetime import date, timedelta
 
 import httpx
 
@@ -112,6 +113,48 @@ async def main() -> int:
                 r["values"]["email"] == "" and r["values"]["last_name"] == f"Next{tag}",
                 r,
             )
+            await box.call("cancel")
+
+            r = await box.call("find_contact", {"query": f"Anna O'Brien-Їжак{tag}"})
+            check("found by the full name", r.get("exact") and len(r["found"]) == 1, r)
+            r = await box.call("edit_contact")
+            check("opened for changes", r["ok"], r)
+            for f, v in (("city", "Львів"), ("phone", "+12025550177"), ("note", "One\ntwo")):
+                await box.call("set_field", {"field": f, "value": v})
+            r = await confirm(box)
+            check(
+                "only the changes are read back", set(r["changes"]) == {"city", "phone", "note"}, r
+            )
+            r = await box.call("save_contact")
+            check("changes saved", r.get("status") == "saved_and_verified", r)
+            await box.call("edit_contact")
+            await box.call("set_field", {"field": "city", "value": "Київ"})
+            r = await box.call("cancel")
+            check("change dropped", r["ok"], r)
+            r = await box.call("find_contact", {"query": f"Qwxz{tag}"})
+            check("nobody found", r["ok"], r)
+
+            r = await box.call("find_contact", {"query": f"O'Brien-Їжак{tag}"})
+            for days, clock in ((9, "15:30"), (12, "")):
+                day = (date.today() + timedelta(days=days)).isoformat()
+                what = {"text": f"Call back, {tag}", "date": day, "time": clock}
+                r = await box.call("set_reminder", what)
+                check("a day nobody named is refused", r.get("error") == "not_heard", r)
+                box.user_said("Remind me in two weeks")
+                r = await box.call("set_reminder", what)
+                check("reminder filled", r["ok"], r)
+                r = await box.call("save_contact")
+                check("no reminder without a yes", r.get("error") == "not_confirmed", r)
+                await confirm(box)
+                r = await box.call("save_contact")
+                check(f"reminder saved, time {clock or 'not set'}", r["ok"], r)
+            box.user_said("One more in two weeks")
+            r = await box.call("set_reminder", {"text": tag, "date": day})
+            check("one more reminder filled", r["ok"], r)
+            r = await box.call("cancel")
+            check("reminder dropped", r["ok"], r)
+            r = await box.call("edit_contact")
+            check("the city was not changed", r["ok"] and r["values"]["city"] == "Львів", r)
         finally:
             # Remove only what this run has created: the tag is unique.
             auth = ("admin", os.environ.get("ESPO_PASSWORD", "local-dev-only"))
@@ -123,6 +166,9 @@ async def main() -> int:
                 }
                 for contact in (await api.get("Contact", params=query)).json()["list"]:
                     await api.delete(f"Contact/{contact['id']}")
+                query["where[0][attribute]"] = "name"
+                for task in (await api.get("Task", params=query)).json()["list"]:
+                    await api.delete(f"Task/{task['id']}")
             await crm.close()
             await browser.close()
     return 1 if failed else 0

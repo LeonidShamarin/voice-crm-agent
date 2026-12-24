@@ -2,7 +2,9 @@
 
 English | [Українська](README.uk.md)
 
-A voice agent that creates a contact in EspoCRM while you talk to it and watch the screen. It fills in the real web form in a browser, reads the data back, waits for a clear "yes", saves, then reloads the stored record and compares it with what was agreed.
+A voice agent that works in EspoCRM while you talk to it and watch the screen: it adds a contact, finds one, changes one and sets reminders. It fills in the real web form in a browser, reads the data back, waits for a clear "yes", saves, then reloads the stored record and compares it with what was agreed.
+
+Try: "Find Emma Anderson and change the city to Lviv" or "Remind me to call Emma Anderson tomorrow at three".
 
 ![Demo: the agent fills the form, accepts a correction and saves](docs/demo.gif)
 
@@ -10,7 +12,7 @@ The same talk [as a video with sound](docs/demo.mp4) (71 s; both voices are synt
 
 You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. Company, city, country and a note are optional: they are filled when you mention them, and a new company is created only after your "yes". English and Ukrainian. The assistant on the page is a 3D android whose lips follow the voice; without a graphics card the page shows a simple drawing instead.
 
-**Live demo:** https://voice-crm-agent-271417283995.us-central1.run.app (English and Ukrainian, public EspoCRM demo, access code on request)
+**Live demo:** https://voice-crm-agent-271417283995.us-central1.run.app (English and Ukrainian, public EspoCRM demo, the link [with the access code](https://voice-crm-agent-271417283995.us-central1.run.app/#code=7f1d1364) opens it directly; made-up data only, please)
 
 ## Why it is built this way
 
@@ -25,6 +27,8 @@ A language model is good at conversation and bad at promises: it can call "save"
 | A change cancels an earlier "yes" | every edit raises the form version, and the "yes" belongs to one version |
 | "Saved" must be true | the record is reopened from the server and compared field by field |
 | An unclear result is not repeated | if the CRM does not answer, the agent says so and does not press Save again for that form |
+| The right person is changed | the agent changes only a contact found by the search, a choice between several is yours, and the old and the new value are read back; a request to change somebody never creates a new contact |
+| A reminder on the right day | the model gets a calendar, and the code compares its date with the weekday or "tomorrow" you said; past dates are refused, "at three" at night is asked about |
 | No invented email ending | an ending the user did not say (a guessed ".com") is refused |
 | Spelled letters win | the user spelled K O W A L S K Y, the form has "Kowalski": the agent has to correct it or ask first |
 | Wrong numbers and addresses are explained | digits are counted by the rules of each country ("there are eight digits, there must be ten"), a likely typo like gmial.com is asked about; after a refusal the model needs new digits from the user. Numbers can be dictated in pieces |
@@ -37,7 +41,7 @@ browser: microphone, sound, CRM picture, chat
    |  one WebSocket
 FastAPI: session, limits, access code
    |-- voice: Gemini Live (speech to speech), reserve: Groq (Whisper + LLM + browser voice)
-   |-- tools with rules: open form, set field, read, ask to confirm, save, cancel
+   |-- tools with rules: open form, set field, find, change, remind, read, ask to confirm, save, cancel
    |-- Playwright: types into EspoCRM, sends the picture back
 ```
 
@@ -53,14 +57,15 @@ A simulated user talks to the running agent by voice or text, and the CRM's API 
 |---|---|
 | First full check, 15 scenarios, 2 rounds | 30 of 30 passed |
 | After adding the number and address checks, 18 scenarios | 21 of 22 runs passed |
-| Final version with optional fields, 13 scenarios | 14 of 17 runs passed. Two correct talks were marked wrong by a too narrow check (fixed, then passed). One ran out of time: an email in a strong accent was misheard twice. Nothing wrong was saved |
+| With optional fields, 13 scenarios | 14 of 17 runs passed. Two correct talks were marked wrong by a too narrow check (fixed, then passed). One ran out of time: an email in a strong accent was misheard twice. Nothing wrong was saved |
+| Latest version with search, changes and reminders, 26 scenarios (18 by voice) | 26 of 26 passed. In the round before it 7 of 8 passed: the simulated user corrected a name when the agent had already moved on to the reminder |
 | Voices | 12: Windows voice, open voices with Hindi, Spanish, Korean, Chinese, Vietnamese and British accents, Ukrainian |
-| From the end of a phrase to the first sound | median 2.4 s, 90% within 3.1 s (final version, 48 answers) |
+| From the end of a phrase to the first sound | median 2.4 s, 90% within 3.5 s (latest version, 67 answers) |
 | Sound stops after an interruption | about 0.3 s (3 measurements) |
-| Unit tests | 331 |
-| Driver and rules on a live EspoCRM | 13 of 13 checks |
+| Unit tests | 431 |
+| Driver and rules on a live EspoCRM | 30 of 30 checks |
 
-Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice.
+Scenarios: all data at once, in pieces, a correction before saving, "yes, but...", an interruption, a question in the middle, "do not save", an incomplete email, a surname to spell, background noise, a request to delete contacts, an instruction hidden in a name, Ukrainian by text and by voice, a change of a stored contact (also refused at the last moment), two people with one surname, a reminder with a weekday or "tomorrow", a new contact and a reminder in one phrase.
 
 30 of 30 is a small sample, not a promise. Earlier rounds did fail, and the failures shaped the code and the tests:
 
@@ -70,6 +75,8 @@ Scenarios: all data at once, in pieces, a correction before saving, "yes, but...
 - In the last run "Foster" was heard as "first". The agent kept asking for the surname, but the simulated user never answered. Now it does.
 - Then a real person tried it and found in five minutes what the tests had missed: a double greeting, and a phone number dictated in pieces was refused again and again. Four more test rounds with hesitation, pauses and corrections found, among others, a wrong surname kept after spelling, "yes... no, wait" saved too early and "correct it" taken for a yes. All of these are fixed and have tests.
 - The reserve voice lost the surname when the user paused in the middle of a sentence. Fixed, then checked in 2 scenarios only.
+
+- Before search, changes and reminders were published, a separate audit of the code found 12 problems, and the tests now cover them. The worst: "Okay, cancel" saved a reminder whose own text had the word "cancel". The live talks also caught the model taking a wrong date for "tomorrow".
 
 ## Run it
 
@@ -102,7 +109,9 @@ For the last two: `pip install -r requirements-eval.txt`.
 
 ## Limits
 
-- It creates contacts and does nothing else: no deleting, searching or editing of saved records.
+- It adds, finds and changes contacts and sets reminders, nothing else: no deleting, no sending, no changing of saved reminders.
+- A reminder is a task of the contact with a pop-up in EspoCRM. Its time is the time that the CRM shows, so the CRM user must have the right time zone in the settings. The public demo has its own.
+- The search sees at most five contacts at once. A misheard name is found by similarity, then the agent asks if this is the one.
 - The simulated user is synthetic speech. Real microphones, echo and noisy rooms were tested much less. Headphones help.
 - Speech recognition itself sometimes completes a short phone number: "...555 01" was heard as "555-0101". The code cannot see that, so the number is always read back digit by digit before saving.
 - "No, wait" more than about a second and a half after a "yes" comes too late: the contact is saved, and the agent says so.

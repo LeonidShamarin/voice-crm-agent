@@ -103,6 +103,8 @@ def test_audio_goes_both_ways_and_garbage_is_ignored():
             if m.get("bytes") and m["bytes"][0] == 1:
                 break
         assert m["bytes"] == struct.pack("<BxH", 1, 0) + b"\5\0\6\0"
+        ws.send_json({"type": "stop"})
+        until(ws, "ended")  # leaving in the middle of a session is a race in the test client
 
 
 @pytest.mark.parametrize(("hello", "reason"), [

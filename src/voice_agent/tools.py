@@ -7,16 +7,37 @@ after it, and a form that still shows the same values.
 """
 
 import asyncio
+import difflib
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
 from phonenumbers import COUNTRY_CODE_TO_REGION_CODE
 
 from .contacts import BadValue, phone_in_groups, similar_domain
-from .crm.base import EXTRA_FIELDS, FIELDS, MAIN_FIELDS, CrmDriver, CrmError, NoSuchCompany, Values
+from .crm.base import (
+    EXTRA_FIELDS,
+    FIELDS,
+    MAIN_FIELDS,
+    REMINDER_FIELDS,
+    CrmDriver,
+    CrmError,
+    Found,
+    NoSuchCompany,
+    Values,
+)
+from .reminders import (
+    BadTime,
+    clean_when,
+    date_was_said,
+    hour_is_clear,
+    in_words,
+    other_day,
+    when_words,
+)
 from .rules import (
     affirms,
     claims_saved,
@@ -42,9 +63,48 @@ Emit = Callable[..., Awaitable[None]]
 TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "open_contact_form",
-        "description": "Open an empty form for another contact after a saved one. For the first "
-        "contact it is not needed: set_field opens the form.",
+        "description": "Open an empty form for another NEW contact. For the first contact it is "
+        "not needed: set_field opens the form. To change a stored contact use edit_contact.",
         "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "find_contact",
+        "description": (
+            "Search the CRM for stored contacts by a name, an email or a phone number. Returns "
+            "numbered results. Changes nothing."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string"}},
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "edit_contact",
+        "description": (
+            "Open a stored contact to change it with set_field. number is from find_contact. "
+            "Without a number it is the contact that was just saved or opened."
+        ),
+        "parameters": {"type": "object", "properties": {"number": {"type": "integer"}}},
+    },
+    {
+        "name": "set_reminder",
+        "description": (
+            "Fill in a reminder about a stored contact: what to do and when. Call it again with all "
+            "values to correct it. It is not saved yet: request_confirmation and save_contact "
+            "follow, as for a contact. number is from find_contact, without it the reminder is "
+            "about the contact that was just saved or opened."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "What to do, in the user's words"},
+                "date": {"type": "string", "description": "YYYY-MM-DD"},
+                "time": {"type": "string", "description": "HH:MM, 24 hours, or empty"},
+                "number": {"type": "integer"},
+            },
+            "required": ["text", "date"],
+        },
     },
     {
         "name": "set_field",
@@ -78,8 +138,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "save_contact",
         "description": (
-            "Save the contact. Works only after request_confirmation and a clear yes from the "
-            "user. It also opens the stored record and checks it."
+            "Save what is in the open form: a new contact, the changes of a stored one, or a "
+            "reminder. Works only after request_confirmation and a clear yes from the user. It "
+            "also opens the stored record and checks it."
         ),
         "parameters": {"type": "object", "properties": {}},
     },
@@ -90,6 +151,9 @@ TOOL_SPECS: list[dict[str, Any]] = [
     },
 ]
 TOOL_NAMES = {t["name"] for t in TOOL_SPECS}
+SIMILAR = 0.6  # a misheard name is still found when this part of it is right
+_ABOUT_CONTACT = re.compile(r"\bcontact\b|(?<!\w)контакт", re.IGNORECASE)
+_ABOUT_REMINDER = re.compile(r"\b(?:reminder|task)\b|(?<!\w)(?:нагадуван|завдан)", re.IGNORECASE)
 
 
 class Status(StrEnum):
@@ -101,6 +165,14 @@ class Status(StrEnum):
     UNKNOWN = "unknown"
 
 
+class Kind(StrEnum):
+    """What is in the open form."""
+
+    NEW = "new"
+    EDIT = "edit"
+    REMINDER = "reminder"
+
+
 class ToolBox:
     def __init__(
         self,
@@ -110,6 +182,7 @@ class ToolBox:
         transcript_wait_s: float = 1.5,
         transcript_settle_s: float = 0.4,
         country_code: str = "",
+        now: Callable[[], datetime] = datetime.now,
     ):
         self.crm = crm
         self.emit = emit
@@ -117,6 +190,14 @@ class ToolBox:
         self.transcript_wait_s = transcript_wait_s
         self.transcript_settle_s = transcript_settle_s
         self.country_code = country_code
+        self.now = now  # the user's own clock
+        self.kind = Kind.NEW
+        self.current: Found | None = None  # the contact that was just saved or opened
+        self._found: list[Found] = []  # the numbered results of the last search
+        self._searched = False  # the talk is about stored contacts, not about a new one
+        self._reminded = False  # a reminder was saved in this session
+        self._unsure: Values = {}  # a reminder that may or may not be saved
+        self._was: Values = {}  # a stored contact before the changes
         self.closing = False
         self._saved_names: tuple[str, ...] = ()
         self._utterance_at = 0.0
@@ -138,6 +219,7 @@ class ToolBox:
         self._utterance = ""
         self._utterance_open = False
         self._heard = ""
+        self._heard_before = ""  # before the last save: "add Anna, and remind me on Friday"
         self._utterances = 0
         self._words = 0  # pieces of the user's speech so far
         self._doubts: dict[tuple[str, str], int] = {}  # what the user was asked about, and when
@@ -190,6 +272,10 @@ class ToolBox:
             self._utterance = ""  # whatever was said before the question is not an answer
 
     def _shown(self) -> str:
+        if self.kind is Kind.REMINDER and self.values["date"]:
+            v = self.values
+            when = when_words(v["date"], v["time"], self.now().date())
+            return f"{v['contact']} {v['task']} {when}"
         return " ".join(self.values.values())
 
     def _agrees(self) -> bool:
@@ -204,7 +290,8 @@ class ToolBox:
     def _was_read_back(self) -> bool:
         """ "One moment" is not a read-back: the name or a question must have been said."""
         said = re.sub(r"(?i)апостроф|дефіс|apostrophe|hyphen|dash", "", self._agent_said)
-        return "?" in said or letters(self.values["last_name"]) in letters(said)
+        about = self.values["task" if self.kind is Kind.REMINDER else "last_name"]
+        return "?" in said or letters(about) in letters(said)
 
     def button_confirm(self, version: object) -> bool:
         """The Confirm button is an explicit yes for the version the user saw on the page."""
@@ -222,13 +309,33 @@ class ToolBox:
         self._utterance, self._utterance_open = "", False
 
     def false_claim(self, agent_text: str) -> bool:
+        found = tuple(x.name.split()[-1] for x in self._found if x.name)
+        return any(
+            self._false(x, self._saved_names + found)
+            for x in re.split(r"(?<=[.!?])\s+", agent_text)
+        )
+
+    def _false(self, sentence: str, names: tuple[str, ...]) -> bool:
+        unsaved_reminder = self.kind is Kind.REMINDER and not self.record_id
+        if _ABOUT_REMINDER.search(sentence):
+            open_now = unsaved_reminder and self.status is not Status.IDLE
+            return (open_now or not self._reminded) and claims_saved(sentence)
         if self.record_id:
             return False  # a record does exist, so speaking about it is not a lie
-        return claims_saved(agent_text, self._saved_names)
+        if unsaved_reminder and _ABOUT_CONTACT.search(sentence):
+            return False  # the contact itself is stored
+        if self.kind is Kind.EDIT and self.status is not Status.IDLE:
+            names = ()
+        return claims_saved(sentence, names)
 
     def summary(self) -> str:
         filled = ", ".join(f"{k}={v!r}" for k, v in self.values.items() if v) or "empty"
-        return f"form status: {self.status.value}; values: {filled}"
+        form = {Kind.EDIT: "changes of a stored contact", Kind.REMINDER: "a reminder"}
+        about = f"; contact at hand: {self.current.name!r}" if self.current else ""
+        return (
+            f"form: {form.get(self.kind, 'a new contact')}; form status: {self.status.value}; "
+            f"values: {filled}{about}"
+        )
 
     async def close(self) -> None:
         """No new save may start. One that has already started is waited for."""
@@ -287,10 +394,26 @@ class ToolBox:
             values=self.values,
             record_id=self.record_id,
             version=self.version,
+            form=self.kind.value,
+            was=self._was if self.kind is Kind.EDIT else {},
         )
 
     @staticmethod
     def _args(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "find_contact":
+            query = " ".join(str(args.get("query") or "").split())
+            if not 2 <= len(query) <= 100:
+                raise ValueError("query must be a name, an email or a phone number")
+            return {"query": query}
+        if name in ("edit_contact", "set_reminder"):
+            number = args.get("number")
+            if number is not None and not re.fullmatch(r"\d{1,2}(\.0)?", str(number)):
+                raise ValueError("number must be a number from the search results")
+            chosen = {"number": int(float(number)) if number is not None else 0}
+            if name == "edit_contact":
+                return chosen
+            texts = {k: " ".join(str(args.get(k) or "").split()) for k in ("text", "date", "time")}
+            return chosen | texts
         if name != "set_field":
             return {}
         field, value = args.get("field"), args.get("value")
@@ -310,6 +433,8 @@ class ToolBox:
         self._agent_said = ""
 
     async def _open_contact_form(self) -> dict[str, Any]:
+        if busy := self._other_form(Kind.NEW):
+            return busy
         if self.status in (Status.EDITING, Status.CONFIRMING):
             try:
                 self.values = await self.crm.read_form()
@@ -322,8 +447,8 @@ class ToolBox:
         if saved:
             result["note"] = (
                 f"{saved} IS already saved and stays in the CRM. This is a new, second contact. If "
-                "the user wanted to correct the saved one, first tell them plainly: it is saved "
-                "with the old data, you cannot edit it, you can only create another contact."
+                "the user wanted to correct the saved one, call cancel, then find_contact and "
+                "edit_contact."
             )
         if unknown:
             result["note"] = (
@@ -333,28 +458,221 @@ class ToolBox:
         return result
 
     def _saved_now(self) -> str:
-        if self.status is not Status.SAVED:
+        if self.status is not Status.SAVED or self.kind is not Kind.NEW:
             return ""
         return " ".join(x for x in (self.values["first_name"], self.values["last_name"]) if x)
 
     def _forget(self) -> None:
         """What was said about the previous contact proves nothing about the next one."""
-        self._heard = self._since_refusal = ""
+        self._heard_before, self._heard = self._heard, ""
+        self._since_refusal = ""
         self._doubts.clear()
         self._spelled_again = 0
         self._refused_phone = None
         self._failures.clear()
 
+    def _other_form(self, kind: Kind) -> dict[str, Any] | None:
+        """Unsaved data of one form must not be lost by opening another."""
+        if self.status not in (Status.EDITING, Status.CONFIRMING) or self.kind is kind:
+            return None
+        return _fail(
+            "form_open",
+            f"There is an unsaved form: {self.summary()}. Ask the user: save it first, or drop it? "
+            "For dropping call cancel.",
+        )
+
     async def _new_form(self) -> None:
         await self.crm.open_form()
-        if self.record_id:
+        self._start(Kind.NEW, dict.fromkeys(FIELDS, ""))
+        self.current = None
+        self._found, self._searched = [], False
+
+    def _start(self, kind: Kind, values: Values) -> None:
+        if self.record_id and self.kind is not Kind.REMINDER:
             self._saved_names += (self.values["last_name"],)
-        self.values = dict.fromkeys(FIELDS, "")
+        self.kind, self.values = kind, values
+        self._was = {}
         self.record_id = None
         self._duplicate_version = None
         self._failures.clear()
         self._changed()
         self.status = Status.EDITING
+
+    async def _find_contact(self, query: str) -> dict[str, Any]:
+        if self.status in (Status.EDITING, Status.CONFIRMING):
+            return self._other_form(Kind.REMINDER if self.kind is Kind.NEW else Kind.NEW)
+        # From here on nobody is chosen: a failed search must not lead to the previous person.
+        self._found, self.current, self._searched = [], None, True
+        found, similar = await self._search(query)
+        self._found = found
+        if not found:
+            return {
+                "ok": True,
+                "found": [],
+                "next": "Nothing was found, say so. Ask to repeat or spell the name, or for the "
+                "email or phone. A name may also be stored in the other alphabet: Коваль, Koval.",
+            }
+        rows = [
+            {"number": i, "name": x.name, "email": x.email, "phone": x.phone}
+            for i, x in enumerate(found, 1)
+        ]
+        if similar:
+            what = "There is no exact match, these are only similar. Ask if one of them is meant."
+        elif len(found) > 1:
+            what = (
+                "Several contacts match. Ask which one, by what differs. Do not read all details. "
+                "If the right one is not here, ask for the email or phone."
+            )
+        else:
+            what = "To change it call edit_contact, for a reminder call set_reminder."
+        return {"ok": True, "found": rows, "exact": not similar, "next": what}
+
+    async def _search(self, query: str) -> tuple[list[Found], bool]:
+        """The contacts, and whether they are only similar to what was asked for."""
+        if not re.search(r"[^\W\d_]", query):  # a phone number
+            try:
+                query = clean_value("phone", query, self.country_code)
+            except ValueError:
+                query = re.sub(r"[^\d+]", "", query)
+            return await self.crm.find(query), False
+        found = await self.crm.find(query)
+        if "@" in query:
+            return found, False
+        words = query.split()
+        # The recognition often gets the end of a surname wrong, so its beginning is tried, too.
+        parts = dict.fromkeys((words[-1], words[0], words[-1][:3], words[0][:3]))
+        for part in [] if found else parts:
+            if found := [x for x in await self.crm.find(part) if _alike(query, x.name)]:
+                break
+        # "Koval" also finds Kovalenko, but only Koval is what was asked for.
+        exact = [x for x in found if set(_name(query)) <= set(_name(x.name))]
+        return exact or sorted(found, key=lambda x: -_likeness(query, x.name)), not exact
+
+    def _chosen(self, number: int) -> Found | dict[str, Any]:
+        """The contact the model means, or a refusal."""
+        if number:
+            if number <= len(self._found):
+                return self._found[number - 1]
+            return _fail(
+                "no_such_number",
+                "There is no such result. For the contact at hand call it without a number, for "
+                "another one call find_contact first.",
+            )
+        if self.current:
+            return self.current
+        if len(self._found) == 1:
+            return self._found[0]
+        if self._found:
+            return _fail("which_contact", "Several contacts were found. Ask which one is meant.")
+        return _fail(
+            "which_contact", "No contact is chosen. Ask whose contact it is and call find_contact."
+        )
+
+    async def _edit_contact(self, number: int) -> dict[str, Any]:
+        if busy := self._other_form(Kind.EDIT):
+            return busy
+        contact = self._chosen(number)
+        if isinstance(contact, dict):
+            return contact
+        if self.status in (Status.EDITING, Status.CONFIRMING):
+            if self.current and contact.record_id == self.current.record_id:
+                return {"ok": True, "note": "It is already open.", "values": self.values}
+            return self._other_form(Kind.NEW)
+        values = await self.crm.open_record(contact.record_id)
+        self._start(Kind.EDIT, values)
+        self._was = dict(values)
+        self.current = contact
+        return {
+            "ok": True,
+            "values": {k: v for k, v in values.items() if v},
+            "next": "Call set_field for every change the user has already named. If they have not "
+            "named any, ask what to change. Do not read all the values aloud.",
+        }
+
+    async def _set_reminder(self, number: int, text: str, date: str, time: str) -> dict[str, Any]:
+        if busy := self._other_form(Kind.REMINDER):
+            return busy
+        contact = self._chosen(number)
+        if isinstance(contact, dict):
+            return contact
+        text = clean_value("note", text)[:200]
+        if not text:
+            return _fail("missing", "Ask what to remind about.")
+        try:
+            day, clock = clean_when(date, time, self.now())
+        except BadTime as e:
+            self._reminder_refused()
+            return _fail("invalid", str(e), **e.details)
+        wanted = {"contact": contact.name, "task": text, "date": day, "time": clock}
+        unsure = self.status is Status.UNKNOWN and self.kind is Kind.REMINDER
+        if unsure and all(same_value(k, v, self._unsure.get(k, "")) for k, v in wanted.items()):
+            return _fail(
+                "unknown_outcome",
+                "This very reminder may already be in the CRM. Do not repeat it, tell the user.",
+            )
+        if refusal := await self._date_doubt(day, clock):
+            self._reminder_refused()
+            return refusal
+        is_open = self.status in (Status.EDITING, Status.CONFIRMING)
+        if not is_open or self.current is None or contact.record_id != self.current.record_id:
+            await self.crm.open_reminder(contact.record_id)
+            self._start(Kind.REMINDER, dict.fromkeys(REMINDER_FIELDS, ""))
+            self.current = contact
+        self._changed()
+        self.status = Status.EDITING
+        self.values = await self.crm.fill_reminder(wanted)
+        wrong = [k for k in REMINDER_FIELDS[1:] if not same_value(k, wanted[k], self.values[k])]
+        if not set(_name(contact.name)) <= set(
+            _name(self.values["contact"])
+        ):  # a middle name is ok
+            wrong.append("contact")
+        if wrong:
+            return _fail("mismatch", "The form shows other values.", fields=wrong, form=self.values)
+        return {
+            "ok": True,
+            "form_shows": {**self.values, "date": in_words(day)},
+            "next": "Call request_confirmation now. It is not saved yet.",
+        }
+
+    def _reminder_refused(self) -> None:
+        """The user wanted other values, so an earlier yes must not save the old ones."""
+        if self.status in (Status.EDITING, Status.CONFIRMING):
+            self._changed()
+            self.status = Status.EDITING
+
+    async def _date_doubt(self, day: str, clock: str) -> dict[str, Any] | None:
+        """The model must not invent a date or be a day wrong."""
+        is_open = self.status in (Status.EDITING, Status.CONFIRMING)
+        if is_open and self.kind is Kind.REMINDER and self.values["date"] == day:
+            heard = ""  # the day was accepted already, only something else has changed
+        else:
+            deadline = time.monotonic() + self.transcript_wait_s
+            while self._heard and not date_was_said(self._heard) and time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+            # The latest words about a day count: "no, on the 20th" wins over an earlier "Friday".
+            all_heard = (self._utterance, self._heard, self._heard_before)
+            heard = next((x for x in all_heard if date_was_said(x)), "")
+            if not heard and any(all_heard) and not self._confirmed("date", day):
+                return _fail("not_heard", "The user did not name a day. Ask when to remind.")
+        meant = other_day(day, heard, self.now().date())
+        if meant and not self._confirmed("date", day):
+            return _fail(
+                "check_date",
+                f"{day} is {in_words(day)}, but the user named {in_words(meant)}. If you have "
+                f"miscounted, call set_reminder with date {meant} now. If the user means some "
+                "other day, ask which one.",
+                problem="reminder_day",
+                expected=in_words(meant),
+            )
+        said = f"{self._heard_before} {self._heard}"
+        if clock and not hour_is_clear(clock, said) and not self._confirmed("hour", clock):
+            return _fail(
+                "check_time",
+                f"{clock} is an unusual hour. Ask if morning or evening is meant, then call "
+                "set_reminder again.",
+                problem="reminder_hour",
+            )
+        return None
 
     async def _set_field(self, field: str, value: str) -> dict[str, Any]:
         if self.status is Status.UNKNOWN:
@@ -362,8 +680,16 @@ class ToolBox:
         if self.status is Status.SAVED:
             return _fail(
                 "already_saved",
-                "This contact is already saved and cannot be edited here. If the user is correcting "
-                "it, say so plainly and offer to create another one. Then call open_contact_form.",
+                "It is already saved. If the user is correcting the saved contact, call "
+                "edit_contact first, then set_field. For another new contact call open_contact_form.",
+            )
+        if busy := self._other_form(Kind.EDIT if self.kind is Kind.EDIT else Kind.NEW):
+            return busy
+        if self.status is Status.IDLE and (self._searched or self.current):
+            return _fail(
+                "no_open_form",
+                "No contact is open. To change a stored one call edit_contact first. For a new "
+                "contact call open_contact_form first. Then set_field.",
             )
         value, refusal = await self._check(field, value)
         if refusal:
@@ -373,7 +699,8 @@ class ToolBox:
             self._refused_phone = None
         if self.status is Status.IDLE:
             await self._new_form()
-        same = bool(value) and same_value(field, value, self.values[field])
+        old = self.values[field]
+        same = bool(value) and same_value(field, value, old)
         self._changed()
         self.status = Status.EDITING
         try:
@@ -400,7 +727,16 @@ class ToolBox:
                 "it was wrong, say that you hear the same again, and offer to spell it letter by "
                 "letter or to type it in the text box."
             )
-        if empty := [f for f in MAIN_FIELDS if not self.values[f]]:
+        if self.kind is Kind.EDIT:
+            if old and not same:
+                result["was"] = old
+                if field == "note":
+                    result["note"] = (
+                        "The old note was replaced. If the user wanted to add to it, call set_field "
+                        "with the old text and the new one together."
+                    )
+            result["next"] = "When the user has named every change, call request_confirmation."
+        elif empty := [f for f in MAIN_FIELDS if not self.values[f]]:
             result["still_empty"] = empty
             result["next"] = (
                 "Set the ones the user has already given. If the user has declined the rest or "
@@ -587,19 +923,38 @@ class ToolBox:
             await asyncio.sleep(0.05)
         return True  # there is no transcript at all, nothing to compare with
 
+    async def _shown_form(self) -> Values:
+        if self.kind is Kind.REMINDER:
+            return await self.crm.read_reminder_form()
+        return await self.crm.read_form()
+
+    def _changes(self) -> dict[str, dict[str, str]]:
+        """What the user is about to change in a stored contact."""
+        return {
+            f: {"was": self._was[f], "will_be": v}
+            for f, v in self.values.items()
+            if not same_value(f, v, self._was[f])
+        }
+
     async def _read_form(self) -> dict[str, Any]:
         if self.status in (Status.EDITING, Status.CONFIRMING):
-            self.values = await self.crm.read_form()
+            self.values = await self._shown_form()
         return {"ok": True, "status": self.status.value, "values": self.values}
 
     async def _request_confirmation(self) -> dict[str, Any]:
         if self.status not in (Status.EDITING, Status.CONFIRMING):
             return _fail("nothing_to_confirm", f"The form status is {self.status.value}.")
-        self.values = await self.crm.read_form()
-        if not self.values["last_name"]:
-            return _fail("missing", "Last name is required. Ask the user for it.")
-        if refusal := self._misspelled("last_name", self.values["last_name"]):
-            return refusal
+        self.values = await self._shown_form()
+        changes = self._changes() if self.kind is Kind.EDIT else {}
+        if self.kind is Kind.EDIT and not changes:
+            return _fail("nothing_changed", "Nothing is changed yet. Ask what to change.")
+        if self.kind is not Kind.REMINDER:
+            if not self.values["last_name"]:
+                return _fail("missing", "Last name is required. Ask the user for it.")
+            if (self.kind is Kind.NEW or "last_name" in changes) and (
+                refusal := self._misspelled("last_name", self.values["last_name"])
+            ):
+                return refusal
         self._asked_version = self.version
         self._snapshot = dict(self.values)
         self._question_heard = False
@@ -607,17 +962,47 @@ class ToolBox:
         self._objected = False
         self._button_yes = False
         self.status = Status.CONFIRMING
-        result = {"ok": True, "read_back": {k: v for k, v in self.values.items() if v}}
-        # Fisher and Fischer sound the same, so the surname is always spelled.
-        result["last_name_spelled"] = ", ".join(self.values["last_name"].upper())
-        if self.values["phone"]:
-            result["phone_in_groups"] = phone_in_groups(self.values["phone"])
-        result["next"] = (
-            "Now say every value above aloud, with the last name spelled, and then ask whether to "
-            "save. Never ask without saying the values."
-        )
+        result = {"ok": True, **self._read_back(changes)}
         if self._duplicate_version == self.version:
             result["warning"] = "A similar contact already exists. Ask if a second one is needed."
+        return result
+
+    def _read_back(self, changes: dict[str, dict[str, str]]) -> dict[str, Any]:
+        """What the agent has to say aloud, and how."""
+        if self.kind is Kind.REMINDER:
+            when = {
+                "date": in_words(self.values["date"]),
+                "time": self.values["time"] or "any time",
+            }
+            return {
+                "read_back": {**self.values, **when},
+                "next": "It is NOT set yet, so do not say that it is. Ask one question with all the "
+                "values, like: Shall I save a reminder to call Anna Koval on Tuesday, 5 January, at "
+                "15:00? In Ukrainian: Зберегти нагадування зателефонувати ... у вівторок, 5 січня, "
+                "о 15:00?",
+            }
+        result: dict[str, Any] = {}
+        if self.kind is Kind.EDIT:
+            name = " ".join(x for x in (self._was["first_name"], self._was["last_name"]) if x)
+            result["contact"], result["changes"] = name, changes
+            result["next"] = (
+                "It is NOT saved yet, so do not say that it is changed. Say whose contact it is and "
+                "every change: the old value and the new one, or that the field will be empty. Then "
+                "ask whether to save the changes."
+            )
+        else:
+            result["read_back"] = {k: v for k, v in self.values.items() if v}
+            result["next"] = (
+                "Now say every value above aloud, with the last name spelled, and then ask whether to "
+                "save. Never ask without saying the values."
+            )
+        said = changes if self.kind is Kind.EDIT else self.values
+        # Fisher and Fischer sound the same, so the surname is always spelled.
+        if "last_name" in said:
+            result["last_name_spelled"] = ", ".join(self.values["last_name"].upper())
+            result["must_say"] = "The last name letter by letter, as in last_name_spelled."
+        if "phone" in said and self.values["phone"]:
+            result["phone_in_groups"] = phone_in_groups(self.values["phone"])
         return result
 
     async def _user_agreed(self) -> bool:
@@ -678,7 +1063,7 @@ class ToolBox:
                 else "NOT saved, do not say that it is. There was no clear yes to a read-back. Say the values if you have "
                 "not, and ask the user: yes or no?",
             )
-        shown = await self.crm.read_form()
+        shown = await self._shown_form()
         if version != self.version or shown != self._snapshot:
             self.values = shown
             self._changed()
@@ -699,7 +1084,10 @@ class ToolBox:
             return _fail("closing", "NOT saved. The session is over.")
         self.status = Status.SAVING
         await self.emit_state()
-        outcome = await self.crm.save(allow_duplicate=self._duplicate_version == version)
+        if self.kind is Kind.REMINDER:
+            outcome = await self.crm.save_reminder()
+        else:
+            outcome = await self.crm.save(allow_duplicate=self._duplicate_version == version)
         if outcome.status == "duplicate":
             self._changed()
             self._duplicate_version = self.version
@@ -716,34 +1104,54 @@ class ToolBox:
             self.status = Status.EDITING
             return _fail("rejected", "NOT saved. The CRM rejected it.", messages=outcome.messages)
         self._forget()  # everything from here on is about another contact
+        if self.kind is Kind.REMINDER:
+            self._heard_before = ""  # its day says nothing about the next reminder
         if outcome.status == "unknown" or not outcome.record_id:
             self.status = Status.UNKNOWN
+            self._unsure = dict(self._snapshot)
             return _fail(
                 "unknown_outcome",
-                "The CRM did not answer. The contact may or may not be saved. Tell the user "
+                "The CRM did not answer. The data may or may not be saved. Tell the user "
                 "exactly that and do not save again.",
             )
         self.record_id = outcome.record_id
         return await self._verify()
 
     async def _verify(self) -> dict[str, Any]:
+        reminder = self.kind is Kind.REMINDER
         try:
-            stored = await self.crm.read_record(self.record_id)
+            read = self.crm.read_reminder if reminder else self.crm.read_record
+            stored = await read(self.record_id)
         except CrmError as e:
             self.status = Status.UNKNOWN
-            return _fail("not_verified", f"The CRM accepted the contact, but: {e}")
+            return _fail("not_verified", f"The CRM accepted the data, but: {e}")
         want = self._snapshot
+        if reminder:
+            result = self._verified(
+                stored, [f for f in REMINDER_FIELDS if not same_value(f, want[f], stored[f])]
+            )
+            self._reminded = self._reminded or result["ok"]
+            return result
         full_name = " ".join(x for x in (want["first_name"], want["last_name"]) if x)
         wrong = [
             f for f in ("email", "phone", *EXTRA_FIELDS) if not same_value(f, want[f], stored[f])
         ]
         if not same_value("name", full_name, stored["name"]):
             wrong.insert(0, "name")
+        result = self._verified(stored, wrong)
+        if result["ok"]:
+            self.current = Found(self.record_id, full_name, want["email"], want["phone"])
+            self._found = [
+                self.current if x.record_id == self.record_id else x for x in self._found
+            ]
+        return result
+
+    def _verified(self, stored: Values, wrong: list[str]) -> dict[str, Any]:
         if wrong:
             self.status = Status.UNKNOWN
             return _fail(
                 "mismatch",
-                "The contact was saved, but the record differs.",
+                "It was saved, but the stored record differs.",
                 fields=wrong,
                 stored=stored,
             )
@@ -752,21 +1160,45 @@ class ToolBox:
 
     async def _cancel(self) -> dict[str, Any]:
         if self.status is Status.SAVED:
-            return _fail(
-                "already_saved", "The contact is already saved. This tool cannot delete it."
-            )
+            return _fail("already_saved", "It is already saved. This tool cannot delete it.")
         if self.status is Status.UNKNOWN:
             return _fail("unknown_outcome", "The last save has an unknown result. Tell the user.")
         if self.status is Status.IDLE:
             return {"ok": True, "status": "there was no open form, nothing was saved"}
-        await self.crm.discard()
+        kept = {
+            Kind.EDIT: "the contact is as it was before",
+            Kind.REMINDER: "no reminder was saved",
+        }
+        what = kept.get(self.kind, "nothing was saved")
+        if self.kind is Kind.REMINDER:
+            await self.crm.discard_reminder()
+        else:
+            await self.crm.discard()
         self._forget()
+        self.kind, self._was = Kind.NEW, {}
         self.values = dict.fromkeys(FIELDS, "")
         self._duplicate_version = None
         self._changed()
         self.status = Status.IDLE
-        return {"ok": True, "status": "discarded, nothing was saved"}
+        return {"ok": True, "status": f"discarded, {what}"}
 
 
 def _fail(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"ok": False, "error": code, "message": message, **extra}
+
+
+def _name(text: str) -> list[str]:
+    return re.sub(r"[’ʼ`]", "'", text.lower()).split()
+
+
+def _likeness(query: str, name: str) -> float:
+    """How much of the asked name is in the found one, word by word."""
+    words, known = _name(query), _name(name)
+    if not known:
+        return 0
+    best = [max(difflib.SequenceMatcher(None, w, k).ratio() for k in known) for w in words]
+    return sum(best) / len(best)
+
+
+def _alike(query: str, name: str) -> bool:
+    return _likeness(query, name) >= SIMILAR

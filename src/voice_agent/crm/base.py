@@ -7,6 +7,8 @@ from typing import Literal, Protocol
 MAIN_FIELDS = ("first_name", "last_name", "email", "phone")
 EXTRA_FIELDS = ("company", "city", "country", "note")  # filled when mentioned, never asked for
 FIELDS = MAIN_FIELDS + EXTRA_FIELDS
+# date is YYYY-MM-DD, time is HH:MM or empty
+REMINDER_FIELDS = ("contact", "task", "date", "time")
 Values = dict[str, str]
 
 SaveStatus = Literal["saved", "duplicate", "invalid", "unknown"]
@@ -31,8 +33,38 @@ class NoSuchCompany(CrmError):
         self.close = close
 
 
+@dataclass
+class Found:
+    """One row of the search results."""
+
+    record_id: str
+    name: str
+    email: str = ""
+    phone: str = ""
+
+
 class CrmDriver(Protocol):
     async def open_form(self) -> None: ...
+    async def find(self, query: str) -> list[Found]:
+        """Search the contacts by a name, an email or a phone number."""
+        ...
+
+    async def open_record(self, record_id: str) -> Values:
+        """Open a stored contact for editing and return what its form contains."""
+        ...
+
+    async def open_reminder(self, record_id: str) -> None:
+        """Open the form of a new task that belongs to this contact."""
+        ...
+
+    async def fill_reminder(self, values: Values) -> Values: ...
+    async def read_reminder_form(self) -> Values: ...
+    async def save_reminder(self) -> SaveResult: ...
+    async def read_reminder(self, record_id: str) -> Values:
+        """Open the stored task from scratch and read it back."""
+        ...
+
+    async def discard_reminder(self) -> None: ...
     async def set_field(self, name: str, value: str) -> str:
         """Fill a field and return what the form really contains afterwards."""
         ...

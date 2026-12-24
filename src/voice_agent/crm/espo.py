@@ -2,12 +2,12 @@
 """EspoCRM driven through its web interface. All selectors live in this file."""
 
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote_plus, urlsplit
 
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
-from .base import EXTRA_FIELDS, CrmError, NoSuchCompany, SaveResult, Values
+from .base import EXTRA_FIELDS, CrmError, Found, NoSuchCompany, SaveResult, Values
 
 ESPO_FIELD = {
     "first_name": "firstName",
@@ -25,6 +25,26 @@ CANCEL = '#main button[data-name="cancel"][data-action="cancel"]'
 MODAL = ".modal-dialog:visible"
 COMPANY = '#main .field[data-name="accounts"]'
 SUGGESTION = ".autocomplete-suggestions:visible .autocomplete-suggestion"
+SEARCH = '#main .search-container input[data-name="textFilter"]'
+ROWS = "#main tr.list-row"
+MAX_FOUND = 5
+# EspoCRM shows dates in the format of the user, so its own widgets write and read them.
+SET_DATE = """([box, clock], [y, m, d, time]) => {
+    const [hour, minute] = (time || '0:0').split(':').map(Number);
+    const when = new Date(y, m - 1, d, hour, minute), $ = window.jQuery;
+    $(box).datepicker('setDate', when).datepicker('hide').trigger('change');
+    if (time) $(clock).timepicker('setTime', when).timepicker('hide'); else $(clock).val('');
+    $(clock).trigger('change');
+}"""
+GET_DATE = """([box, clock]) => {
+    const two = (n) => String(n).padStart(2, '0'), $ = window.jQuery;
+    const day = box.value ? $(box).datepicker('getDate') : null;
+    const s = clock.value ? $(clock).timepicker('getSecondsFromMidnight') : null;
+    return {
+        date: day ? `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}` : '',
+        time: s === null ? '' : `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}`,
+    };
+}"""
 CLEAR_ERRORS = """() => {
     document.querySelectorAll('.has-error').forEach(e => e.classList.remove('has-error'));
     document.querySelectorAll('.popover').forEach(e => e.remove());
@@ -71,6 +91,8 @@ class EspoDriver:
     def _input(self, name: str):
         if name == "phone":
             return self.page.locator("#main input.phone-number").first
+        if name == "email":  # a contact may have several addresses, the first one is the main one
+            return self.page.locator("#main input.email-address").first
         espo = ESPO_FIELD[name]
         if name == "note":
             return self.page.locator(f'#main textarea[data-name="{espo}"]').first
@@ -118,6 +140,53 @@ class EspoDriver:
             await self._input("last_name").wait_for()
         except PlaywrightError as e:
             raise CrmError("The contact form did not open.") from e
+
+    async def find(self, query: str) -> list[Found]:
+        page = self.page
+        try:
+            await page.goto(self._url + "#Contact")
+            await self._go_to_list()
+            box = page.locator(SEARCH).first
+            await self._highlight(box)
+            await box.fill("")
+            await box.press_sequentially(query, delay=TYPE_DELAY_MS)
+            # The list is loading for the first time, too, and that answer has everybody in it.
+            async with page.expect_response(
+                lambda r: "/Contact?" in r.url and r.ok and query in unquote_plus(r.url)
+            ):
+                await box.press("Enter")
+            await page.wait_for_timeout(300)  # the list is drawn after the answer
+            await page.locator(f"{ROWS}, #main .no-data").first.wait_for()
+            rows = page.locator(ROWS)
+            return [await self._row(rows.nth(i)) for i in range(min(await rows.count(), MAX_FOUND))]
+        except PlaywrightError as e:
+            raise CrmError("The search did not work.") from e
+
+    @staticmethod
+    async def _row(row) -> Found:
+        async def attribute(name: str) -> str:
+            cell = row.locator(f"[{name}]").first
+            return (await cell.get_attribute(name) or "") if await cell.count() else ""
+
+        name = await row.locator('.cell[data-name="name"]').inner_text()
+        return Found(
+            await row.get_attribute("data-id") or "",
+            " ".join(name.split()),
+            await attribute("data-email-address"),
+            await attribute("data-phone-number"),
+        )
+
+    async def open_record(self, record_id: str) -> Values:
+        page = self.page
+        try:
+            # The detour through the list drops an unsaved form that may be open.
+            await page.goto(self._url + "#Contact")
+            await self._go_to_list()
+            await page.goto(f"{self._url}#Contact/edit/{record_id}")
+            await self._input("note").wait_for()
+        except PlaywrightError as e:
+            raise CrmError("The contact did not open for editing.") from e
+        return await self.read_form()
 
     async def set_field(self, name: str, value: str) -> str:
         if name == "company":
@@ -230,9 +299,7 @@ class EspoDriver:
             await page.goto(f"{self._url}#Contact/view/{record_id}")
             await page.reload()
             await page.locator('.field[data-name="emailAddress"]').first.wait_for()
-            name_cell = page.locator('.field[data-name="name"]').first
-            name = " ".join((await name_cell.inner_text()).split())
-            stored = {"name": name}
+            stored = {}
             for field, attribute in (
                 ("email", "data-email-address"),
                 ("phone", "data-phone-number"),
@@ -242,8 +309,10 @@ class EspoDriver:
             # City and country are joined in the view, but separate in the edit form.
             await page.goto(f"{self._url}#Contact/edit/{record_id}")
             await self._input("note").wait_for()
-            for field in EXTRA_FIELDS:
+            for field in ("first_name", "last_name", *EXTRA_FIELDS):
                 stored[field] = (await self._value(field)).strip()
+            # The view would also show "Mrs." and a middle name.
+            stored["name"] = f"{stored.pop('first_name')} {stored.pop('last_name')}".strip()
             await page.locator(CANCEL).first.click()
             await page.wait_for_url(re.compile(rf"#Contact/view/{record_id}"))
             await page.locator('.field[data-name="name"]').first.wait_for()
@@ -254,10 +323,132 @@ class EspoDriver:
     async def discard(self) -> None:
         try:
             button = self.page.locator(CANCEL).first
-            if await button.count():
+            if await button.count() and "/edit/" not in self.page.url:
                 await button.click()
             else:  # the form has already gone, for example after an earlier slow cancel
                 await self.page.goto(self._url + "#Contact")
             await self._go_to_list()
         except PlaywrightError as e:
             raise CrmError("The contact list did not open after cancelling.") from e
+
+    # --- reminders: a task of the contact, with a pop-up at its time -----------------------
+
+    def _task(self, name: str):
+        return self.page.locator(MODAL).last.locator(f'[data-name="{name}"]').last
+
+    async def _task_date(self) -> list:
+        boxes = [self._task("dateEnd"), self._task("dateEnd-time")]
+        return [await box.element_handle() for box in boxes]
+
+    async def open_reminder(self, record_id: str) -> None:
+        page = self.page
+        await self.discard_reminder()  # one that is open for somebody else
+        try:
+            await page.goto(self._url + "#Contact")
+            await self._go_to_list()
+            await page.goto(f"{self._url}#Contact/view/{record_id}")
+            button = page.locator('#main [data-action="createTask"]').first
+            await button.wait_for(state="attached")
+            await button.dispatch_event("click")
+            await self._task("dateEnd-time").wait_for()
+            await page.wait_for_timeout(300)  # the form is put together after it is shown
+        except PlaywrightError as e:
+            raise CrmError("The reminder form did not open.") from e
+
+    async def fill_reminder(self, values: Values) -> Values:
+        page = self.page
+        try:
+            box = page.locator(MODAL).last.locator('input[data-name="name"]')
+            await self._highlight(box)
+            await box.fill("")
+            await box.press_sequentially(values["task"], delay=TYPE_DELAY_MS)
+            await box.dispatch_event("change")
+            day = [*map(int, values["date"].split("-")), values["time"]]
+            await page.evaluate(
+                f"([boxes, day]) => ({SET_DATE})(boxes, day)", [await self._task_date(), day]
+            )
+            popups = page.locator(MODAL).last.locator('.field[data-name="reminders"]')
+            if not await popups.locator("select").count():
+                await popups.locator('[data-action="addReminder"]').click()
+        except PlaywrightError as e:
+            raise CrmError("The reminder form could not be filled.") from e
+        return await self.read_reminder_form()
+
+    async def _reminder_values(self, scope) -> Values:
+        when = await self.page.evaluate(
+            GET_DATE,
+            [
+                await scope.locator(f'input[data-name="{n}"]').first.element_handle()
+                for n in ("dateEnd", "dateEnd-time")
+            ],
+        )
+        contact = await scope.locator('input[data-name="parentName"]').first.input_value()
+        task = await scope.locator('input[data-name="name"]').first.input_value()
+        return {"contact": " ".join(contact.split()), "task": task.strip(), **when}
+
+    async def read_reminder_form(self) -> Values:
+        try:
+            form = self.page.locator(MODAL).last
+            if not await form.count():
+                raise CrmError("The reminder form is not on the screen.")
+            return await self._reminder_values(form)
+        except PlaywrightError as e:
+            raise CrmError("The reminder form is not on the screen.") from e
+
+    async def save_reminder(self) -> SaveResult:
+        page = self.page
+        try:
+            button = page.locator(MODAL).last.locator('button[data-name="save"]')
+            await self._highlight(button)
+            async with page.expect_response(
+                lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/Task")
+            ) as answer:
+                await button.click()
+                for _ in range(10):  # a rejected form sends nothing
+                    await page.wait_for_timeout(SAVE_POLL_MS)
+                    if answer.is_done():
+                        break
+                    if await page.locator(MODAL).last.locator(".has-error").count():
+                        raise _Rejected
+            response = await answer.value
+            if not response.ok:
+                known = 400 <= response.status < 500
+                return SaveResult(
+                    "invalid" if known else "unknown", messages=[str(response.status)]
+                )
+            record_id = (await response.json()).get("id")
+            return SaveResult("saved" if record_id else "unknown", record_id=record_id)
+        except _Rejected:
+            return SaveResult("invalid", messages=await self._errors())
+        except PlaywrightError as e:
+            return SaveResult("unknown", messages=[type(e).__name__])
+
+    async def read_reminder(self, record_id: str) -> Values:
+        page = self.page
+        try:
+            await page.goto(f"{self._url}#Task/view/{record_id}")
+            await page.reload()
+            await page.locator('#main .field[data-name="name"]').first.wait_for()
+            await page.goto(f"{self._url}#Task/edit/{record_id}")
+            await page.locator('#main input[data-name="dateEnd-time"]').first.wait_for()
+            await page.wait_for_timeout(300)
+            stored = await self._reminder_values(page.locator("#main"))
+            await page.locator(CANCEL).first.click()
+            await page.wait_for_url(re.compile(rf"#Task/view/{record_id}"))
+            return stored
+        except PlaywrightError as e:
+            raise CrmError("The saved reminder could not be opened for checking.") from e
+
+    async def discard_reminder(self) -> None:
+        page = self.page
+        try:
+            button = page.locator(MODAL).last.locator('button[data-name="cancel"]')
+            if await button.count():
+                await button.click()
+                await button.wait_for(state="detached")
+        except PlaywrightError as e:
+            raise CrmError("The reminder form did not close.") from e
+
+
+class _Rejected(Exception):
+    """The CRM did not accept the form."""
