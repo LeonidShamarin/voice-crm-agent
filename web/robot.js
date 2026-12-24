@@ -101,13 +101,18 @@ function limb(from, to, sections, material) {
 }
 function shell(color, more = {}) { return new T.MeshPhysicalMaterial({ color, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.75, ...more }); }
 // Paints a drawing onto a surface from the front, in the coordinates of the resting shape.
-function painted(material, map, [x, y, w, h], cut = "") {
+function painted(material, map, [x, y, w, h], cut = "", after = "", glow = null) {
   material.onBeforeCompile = (s) => {
-    s.uniforms.paint = { value: map };
+    s.uniforms.paint = { value: map }; s.uniforms.glow = { value: glow };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec3 rest; varying vec3 vRest;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRest = rest;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D paint; varying vec3 vRest;")
-      .replace("#include <map_fragment>", `${cut}\nif (vRest.z > -2.0) diffuseColor.rgb *= texture2D(paint, (vRest.xy - vec2(${x.toFixed(2)}, ${y.toFixed(2)})) / vec2(${w.toFixed(2)}, ${h.toFixed(2)})).rgb;`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D paint; varying vec3 vRest;" + (glow ? " uniform vec3 glow;" : ""))
+      .replace("#include <map_fragment>", `${cut}\nif (vRest.z > -40.0) diffuseColor.rgb *= texture2D(paint, (vRest.xy - vec2(${x.toFixed(2)}, ${y.toFixed(2)})) / vec2(${w.toFixed(2)}, ${h.toFixed(2)})).rgb;\n${after}`);
+    if (glow) s.fragmentShader = s.fragmentShader
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += glow * 2.2 * smoothstep(0.17, 0.05, abs(inFace + 0.5)) * smoothstep(1.0, 2.2, vRest.y) * smoothstep(7.6, 6.4, vRest.y);")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(0.3, roughnessFactor, living);")
+      .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.clearcoat = mix(1.0, material.clearcoat, living); material.clearcoatRoughness = mix(0.08, material.clearcoatRoughness, living); material.sheenColor *= living;");
   };
+  material.customProgramCacheKey = () => `paint${cut}`; // three.js would share one program otherwise
   return material;
 }
 function seam(g, path, width = 2.4) { // a groove: a dark line with a light edge
@@ -116,7 +121,7 @@ function seam(g, path, width = 2.4) { // a groove: a dark line with a light edge
 }
 
 function facePaint(marks) {
-  const S = 2048, R = [-13, -11.5, 26, 26], X = (x) => ((x - R[0]) / R[2]) * S, Y = (y) => (1 - (y - R[1]) / R[3]) * S;
+  const S = 1536, R = [-13, -11.5, 26, 26], X = (x) => ((x - R[0]) / R[2]) * S, Y = (y) => (1 - (y - R[1]) / R[3]) * S;
   const spline = (ids, dy = 0, shift = (p) => p) => { // a smooth line through face points
     const pts = new T.CatmullRomCurve3(ids.map((i) => shift(new T.Vector3(marks[i][0], marks[i][1] + dy, 0), i))).getPoints(40);
     return pts.map((p) => [X(p.x), Y(p.y)]);
@@ -124,34 +129,38 @@ function facePaint(marks) {
   const path = (pts, close) => { const p = new Path2D(); pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); if (close) p.closePath(); return p; };
   const free = (pts) => path(new T.CatmullRomCurve3(pts.map(([x, y]) => new T.Vector3(x, y, 0))).getPoints(60).map((p) => [X(p.x), Y(p.y)]));
   const map = texture(S, S, (g) => {
-    g.fillStyle = "#fff"; g.fillRect(0, 0, S, S);
+    g.fillStyle = "#e6b79f"; g.fillRect(0, 0, S, S);
+    const grain = dice(9); // uneven tone, like real skin
+    for (let i = 0; i < 2600; i++) { const r = 10 + grain() * 46, x = grain() * S, y = grain() * S, s = g.createRadialGradient(x, y, 0, x, y, r), k = grain() < 0.5 ? "214,140,118" : "250,214,192"; s.addColorStop(0, `rgba(${k},.13)`); s.addColorStop(1, `rgba(${k},0)`); g.fillStyle = s; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
     const blur = (px, f) => { g.save(); g.filter = `blur(${px}px)`; f(); g.restore(); };
     const cx = marks[27][0];
     for (const side of [-1, 1]) { // soft colour on the cheeks and around the eyes
       const eye = side < 0 ? [36, 39] : [42, 45], ex = (marks[eye[0]][0] + marks[eye[1]][0]) / 2, ey = marks[eye[0]][1];
-      const spot = (x, y, r, c) => { const s = g.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), r); s.addColorStop(0, c); s.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = s; g.fillRect(X(x) - r, Y(y) - r, 2 * r, 2 * r); };
-      spot(cx + side * 5.2, ey - 3.6, 260, "rgba(232,176,190,.38)"); spot(ex, ey + 0.5, 230, "rgba(176,140,176,.5)");
+      const spot = (x, y, r, c) => { const s = g.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), r); s.addColorStop(0, c); s.addColorStop(1, c.replace(/[\d.]+\)$/, "0)")); g.fillStyle = s; g.fillRect(X(x) - r, Y(y) - r, 2 * r, 2 * r); };
+      spot(cx + side * 5.2, ey - 3.6, 260, "rgba(214,112,104,.34)"); spot(ex, ey + 0.5, 230, "rgba(150,92,84,.32)");
     }
     const lips = path([...spline([48, 49, 50, 51, 52, 53, 54]), ...spline([54, 55, 56, 57, 58, 59, 48])], true);
-    blur(5, () => { g.fillStyle = "#c98592"; g.fill(lips); g.strokeStyle = "#b8707f"; g.lineWidth = 5; g.stroke(lips); });
+    blur(5, () => { g.fillStyle = "#c27470"; g.fill(lips); g.strokeStyle = "#b46a66"; g.lineWidth = 5; g.stroke(lips); });
     for (const [upper, lower, out] of [[[36, 37, 38, 39], [39, 40, 41, 36], -1], [[42, 43, 44, 45], [45, 46, 47, 42], 1]]) {
       const outer = out < 0 ? 36 : 45, wing = (p, i) => (i === outer ? p.set(p.x + out * 0.35, p.y + 0.3, 0) : p);
-      blur(9, () => { g.strokeStyle = "rgba(92,62,92,.55)"; g.lineWidth = 46; g.lineCap = "round"; g.stroke(path(spline(upper, 0.3, wing))); });
-      blur(1.5, () => { g.strokeStyle = "#1d1622"; g.lineWidth = 19; g.lineCap = "round"; g.stroke(path(spline(upper, 0.05, wing))); });
-      blur(3, () => { g.strokeStyle = "rgba(60,44,66,.55)"; g.lineWidth = 9; g.stroke(path(spline(lower, -0.05))); });
+      blur(9, () => { g.strokeStyle = "rgba(110,66,58,.5)"; g.lineWidth = 40; g.lineCap = "round"; g.stroke(path(spline(upper, 0.3, wing))); });
+      blur(1.5, () => { g.strokeStyle = "#1c1212"; g.lineWidth = 15; g.lineCap = "round"; g.stroke(path(spline(upper, 0.05, wing))); });
+      blur(3, () => { g.strokeStyle = "rgba(92,52,46,.5)"; g.lineWidth = 7; g.stroke(path(spline(lower, -0.05))); });
     }
     for (const ids of [[17, 18, 19, 20, 21], [22, 23, 24, 25, 26]]) blur(4, () => {
-      const p = spline(ids, 0.35), n = p.length, inner = ids[0] === 17 ? 1 : 0;
-      for (let i = 1; i < n; i++) { const t = i / n, thick = inner ? t : 1 - t; g.strokeStyle = "rgba(74,58,80,.9)"; g.lineWidth = 10 + 24 * Math.min(1, thick * 1.6); g.beginPath(); g.moveTo(...p[i - 1]); g.lineTo(...p[i]); g.stroke(); }
+      const p = spline(ids, 0.12), n = p.length, inner = ids[0] === 17 ? 1 : 0, hair = dice(ids[0]);
+      g.filter = "none"; g.lineWidth = 3;
+      for (let k = 0; k < 420; k++) { // separate hairs: up near the nose, along the brow at the end
+        const i = Math.floor(hair() * (n - 2)) + 1, t = inner ? 1 - i / n : i / n, out = inner ? -1 : 1, half = 15 * Math.min(1, 0.45 + 1.5 * (1 - t)) * (t > 0.96 ? 0.4 : 1);
+        const x = p[i][0], y = p[i][1] + (hair() * 2 - 1) * half, len = 20 + hair() * 14, up = 1.1 - t * 1.25;
+        g.strokeStyle = `rgba(${58 + hair() * 26},${36 + hair() * 14},30,${0.35 + hair() * 0.35})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + out * len * Math.cos(up), y - len * Math.sin(up) * 0.8); g.stroke();
+      }
     });
-    seam(g, free([[-8.6, 5.5], [-6.6, 9], [-2.6, 10.6], [0, 10.9], [2.6, 10.6], [6.6, 9], [8.6, 5.5]]));
-    seam(g, free([[0, 10.9], [0, 12.5], [0, 15]]));
-    for (const s of [-1, 1]) {
-      seam(g, free([[s * 3.6, 10.3], [s * 4.3, 12], [s * 4.6, 14.4]]));
-      seam(g, free([[s * 8, 1.4], [s * 7.1, -1.2], [s * 6, -4.4], [s * 3.9, -7.2], [s * 2.5, -8.2]]));
-      g.fillStyle = "rgba(74,64,96,.9)"; for (const [x, y] of [[7.2, 6.6], [6.9, -2.9], [4.9, -6.6]]) { g.beginPath(); g.arc(X(s * x), Y(y), 6.5, 0, 7); g.fill(); }
+    for (const s of [-1, 1]) { // fine joints that let the face move
+      for (const p of [free([[s * 6.9, 4.9], [s * 5.9, 4.6], [s * 5.2, 4.3]]), free([[s * 2.9, -3.9], [s * 3.1, -5], [s * 2.5, -6.3], [s * 1.6, -7.2]]), free([[s * 6.4, -1.2], [s * 5.4, -2.2], [s * 4.9, -3.6]])]) {
+        g.lineCap = "round"; g.save(); g.translate(1.5, 2); g.strokeStyle = "rgba(255,244,238,.85)"; g.lineWidth = 3; g.stroke(p); g.restore(); g.strokeStyle = "rgba(96,64,70,.8)"; g.lineWidth = 2.6; g.stroke(p);
+      }
     }
-    seam(g, free([[-1.5, -7.9], [0, -8.2], [1.5, -7.9]]), 1.8);
   });
   return [map, R];
 }
@@ -198,10 +207,10 @@ async function loadHead(url) {
 function eyeTexture() {
   return texture(1024, 1024, (g, w, h) => { // the pole of the sphere looks forward, rows are rings around the pupil
     const rnd = dice(5), deg = h / 180;
-    g.fillStyle = "#f4f1f7"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#ece5e2"; g.fillRect(0, 0, w, h);
     const edge = g.createLinearGradient(0, 24 * deg, 0, 70 * deg); edge.addColorStop(0, "rgba(255,255,255,0)"); edge.addColorStop(1, "rgba(190,160,180,.6)"); g.fillStyle = edge; g.fillRect(0, 24 * deg, w, h);
     const iris = g.createLinearGradient(0, 10 * deg, 0, 29 * deg);
-    iris.addColorStop(0, "#8fc7ff"); iris.addColorStop(0.35, "#5f86e8"); iris.addColorStop(0.8, "#5443a8"); iris.addColorStop(1, "#1d1638");
+    iris.addColorStop(0, "#a9b8a0"); iris.addColorStop(0.3, "#7f9aa0"); iris.addColorStop(0.8, "#466070"); iris.addColorStop(1, "#1a2630");
     g.fillStyle = iris; g.fillRect(0, 0, w, 29 * deg);
     for (let i = 0; i < 420; i++) { g.strokeStyle = rnd() < 0.5 ? "rgba(215,235,255,.3)" : "rgba(25,18,60,.3)"; g.lineWidth = 1 + rnd() * 2; const x = rnd() * w; g.beginPath(); g.moveTo(x, 9 * deg); g.lineTo(x + rnd() * 8 - 4, (17 + rnd() * 11) * deg); g.stroke(); }
     const rim = g.createLinearGradient(0, 27 * deg, 0, 31 * deg); rim.addColorStop(0, "rgba(20,14,40,0)"); rim.addColorStop(0.5, "rgba(20,14,40,.9)"); rim.addColorStop(1, "rgba(20,14,40,0)"); g.fillStyle = rim; g.fillRect(0, 27 * deg, w, 4 * deg);
@@ -223,12 +232,23 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
   const key = new T.DirectionalLight(0xfff6f0, 1.7); key.position.set(-50, 60, 95); key.target.position.set(0, -14, 0);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.12;
   Object.assign(key.shadow.camera, { left: -34, right: 34, top: 34, bottom: -50, near: 20, far: 220 });
-  const rim = new T.DirectionalLight(0xa870ff, 2.6); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0x7d9bff, 2); rim2.position.set(-70, 20, -60);
-  scene.add(key, key.target, rim, rim2, new T.HemisphereLight(0xe9e2ff, 0x4d4160, 0.35));
+  const rim = new T.DirectionalLight(0xc09aff, 1.5); rim.position.set(70, 25, -60); const rim2 = new T.DirectionalLight(0x7d9bff, 2); rim2.position.set(-70, 20, -60);
+  scene.add(key, key.target, rim, rim2, new T.HemisphereLight(0xfff0e6, 0x6a5058, 0.55));
 
   const light = new T.MeshBasicMaterial({ color: TONES.off, toneMapped: false }), white = shell(0xeeebf3), black = shell(0x14121a, { roughness: 0.42 }), metal = new T.MeshStandardMaterial({ color: 0x8d88a0, metalness: 1, roughness: 0.28 });
   const { g, names, info } = head3d, [faceMap, faceArea] = facePaint(info.marks);
-  const skin = painted(shell(0xf1ecf1, { side: T.DoubleSide, roughness: 0.4, clearcoat: 0.75, clearcoatRoughness: 0.16 }), faceMap, faceArea, "if (vRest.y < -7.9 + 0.3 * (5.0 - vRest.z)) discard;");
+  const skin = painted(new T.MeshPhysicalMaterial({ color: 0xffffff, side: T.DoubleSide, roughness: 0.52, clearcoat: 0.12, clearcoatRoughness: 0.4, envMapIntensity: 0.6, sheen: 0.5, sheenRoughness: 0.5, sheenColor: 0xd87a5c }), faceMap, faceArea, "if (vRest.y < -7.9 + 0.3 * (5.0 - vRest.z)) discard;",
+    // The living face is set into a white shell: a dark joint around it and a light along the temples.
+    `vec2 oval = vRest.xy - vec2(0.0, 1.15);
+oval.x /= 6.75 - 0.10 * clamp(-oval.y, 0.0, 8.0); oval.y /= oval.y > 0.0 ? 7.6 : 8.7;
+float inFace = vRest.z > 0.0 ? (1.0 - length(oval)) * 7.0 : -5.0;
+float living = smoothstep(-0.02, 0.04, inFace);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.90, 0.89), 0.13);
+vec3 casing = vec3(0.86, 0.84, 0.89);
+float panel = min(abs(vRest.x) + (vRest.y > 8.0 ? 0.0 : 9.0), min(abs(abs(vRest.x) - 4.2 - 0.12 * (vRest.z - 4.0)) + (vRest.y > 8.6 ? 0.0 : 9.0), abs(length(vec2(vRest.y - 1.4, vRest.z + 1.2)) - 5.6) + (abs(vRest.x) > 5.0 ? 0.0 : 9.0)));
+casing *= mix(0.22, 1.0, smoothstep(0.035, 0.085, panel));
+diffuseColor.rgb = mix(casing, diffuseColor.rgb, living);
+diffuseColor.rgb *= mix(0.05, 1.0, smoothstep(0.07, 0.15, abs(inFace + 0.1)));`, light.color);
   const inside = new T.MeshStandardMaterial({ color: 0x5a2836, roughness: 0.6 });
   const face = new T.Mesh(g, [skin, inside, new T.MeshStandardMaterial({ color: 0x6d5566, roughness: 0.7 }), new T.MeshPhysicalMaterial({ color: 0xa8515f, roughness: 0.35, clearcoat: 0.6 }), new T.MeshPhysicalMaterial({ color: 0xf6f3ee, roughness: 0.25, clearcoat: 1 })]);
   face.castShadow = face.receiveShadow = true; face.frustumCulled = false;
@@ -241,10 +261,10 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
     const pad = new T.Group(), disc = (r1, r2, h, m, x) => { const d = new T.Mesh(new T.CylinderGeometry(r1, r2, h, 56).rotateZ(Math.PI / 2), m); d.position.x = x; d.castShadow = true; pad.add(d); };
     disc(3.5, 3.5, 2.4, black, 0); disc(3.05, 3.4, 0.7, white, 1.4); disc(1.7, 1.9, 0.5, black, 1.8);
     const ring = new T.Mesh(new T.TorusGeometry(2.35, 0.17, 12, 56).rotateY(Math.PI / 2), light); ring.position.x = 1.76; pad.add(ring);
-    pad.position.set(s * 7.4, 0.9, -1.2); pad.scale.set(s, 1.22, 1.12); inner.add(pad);
+    pad.position.set(s * 8.3, 1.4, -1.2); pad.scale.set(s * 0.8, 0.86, 0.86); inner.add(pad);
   }
-  const body = new T.Group(), torso = lathe([[-15.5, 5.2, 4.8, -1.5], [-17.5, 8.5, 5.8, -1.4], [-19.6, 14, 6.6, -1.2], [-22.5, 16.6, 7.6, -0.8], [-27, 15.6, 8.8, 0], [-32, 14.4, 9.6, 0.4], [-38, 13, 9, 0.2], [-46, 11.3, 8, 0], [-54, 11.6, 8.3, 0], [-70, 14.5, 9.6, 0]], (p) => {
-    if (p[2] > 0) for (const s of [-1, 1]) p[2] += 1.5 * Math.exp(-(((p[0] - s * 6.4) / 5) ** 2 + ((p[1] + 30.5) / 5.2) ** 2));
+  const body = new T.Group(), torso = lathe([[-15.5, 5.2, 4.8, -1.5], [-17.5, 8.5, 5.8, -1.4], [-19.6, 14, 6.6, -1.2], [-22.5, 16.6, 7.6, -0.8], [-27, 15.6, 8.8, 0], [-32, 14.4, 9.6, 0.4], [-38, 12.6, 8.8, 0.2], [-46, 10.4, 7.6, 0], [-54, 11.2, 8, 0], [-70, 15, 9.8, 0]], (p) => {
+    if (p[2] > 0) for (const s of [-1, 1]) p[2] += 2.9 * Math.exp(-(((p[0] - s * 6.3) / 4.5) ** 2 + ((p[1] + 31) / (p[1] > -31 ? 5.8 : 4.4)) ** 2));
   });
   torso.setAttribute("rest", torso.attributes.position);
   const [bodyMap, bodyArea] = bodyPaint(), chest = new T.Mesh(torso, painted(shell(0xeeebf3, { side: T.DoubleSide }), bodyMap, bodyArea)); chest.castShadow = chest.receiveShadow = true; body.add(chest);
@@ -269,8 +289,8 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
   function resize() {
     const w = place.clientWidth, h = place.clientHeight; if (!w || !h || (w === width && h === height)) return;
     width = w; height = h; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); renderer.setSize(w, h, false);
-    const need = Math.max(h < 420 ? tall * 0.82 : tall, 58 / (w / h)); // the figure to the waist, shoulders always inside
-    camera.aspect = w / h; camera.position.set(0, -12, need / 2 / Math.tan((camera.fov * Math.PI) / 360)); camera.lookAt(0, 20 - need / 2, 0); camera.updateProjectionMatrix();
+    const need = Math.max(h < 420 ? tall * 0.82 : tall, (58) / (w / h)); // the figure to the waist, shoulders always inside
+    camera.aspect = w / h; camera.position.set(0, 3, need / 2 / Math.tan((camera.fov * Math.PI) / 360)); camera.lookAt(0, 20 - need / 2, 0); camera.updateProjectionMatrix();
     const far = camera.clone(); far.fov = Math.min(50, 34 * Math.max(1, 1 / (w / h) * 0.9)); far.position.set(-6, 0, 90); far.lookAt(-6, 0, -200); far.updateProjectionMatrix();
     renderer.render(room, far);
     back.width = w; back.height = h; const c = back.getContext("2d");
@@ -285,8 +305,8 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
     const dt = Math.min(0.1, (now - last) / 1000); last = drawn = now;
     const fast = 1 - Math.exp(-dt * 24), slow = 1 - Math.exp(-dt * 4), s = now / 1000, still = calm.matches, think = mode === "thinking", hear = mode === "hearing";
     open += (sound.open - open) * fast; if (open < 0.004) open = 0; wide += (sound.wide - wide) * fast * 0.6;
-    power[at.jaw] = open * 0.42; power[at.funnel] = open * (1 - wide) * 0.75; power[at.pucker] = open * Math.max(0, 0.6 - wide) * 0.6; power[at.stretch] = open * wide * 0.5;
-    smile += ((mode === "speaking" ? 0.3 : think ? 0.12 : 0.45) - smile) * slow; power[at.smile] = smile;
+    power[at.jaw] = open * 0.42; power[at.funnel] = open * (1 - wide) * 0.75; power[at.pucker] = open * Math.max(0, 0.6 - wide) * 0.6; power[at.stretch] = open * wide * 0.25;
+    smile += ((mode === "speaking" ? 0.35 : think ? 0.15 : 0.6) - smile) * slow; power[at.smile] = smile;
     brow += ((hear ? 0.75 : think ? 0.5 : open * 0.5) - brow) * slow; power[at.brow] = brow;
     if (now > blinkAt + 190) blinkAt = now + 2200 + Math.random() * 3200;
     const blink = still || now < blinkAt ? 0 : Math.sin(((now - blinkAt) / 190) * Math.PI); power[at.blink] = Math.max(0.1, blink);

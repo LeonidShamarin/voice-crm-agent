@@ -37,6 +37,9 @@ def live_config(language: str, country_code: str) -> dict:
     }
 
 
+MAX_SILENCE_S = 600  # longer than any session
+
+
 class GeminiLive:
     def __init__(
         self, key: str, model: str, country_code: str = "", client_factory: Callable = None
@@ -77,6 +80,8 @@ class _Session:
         self.calls: asyncio.Queue = asyncio.Queue()
         self.cancelled: set[str] = set()
         self.agent_text = ""
+        self.sounded = talk.greeted  # has the user heard anything from the agent?
+        self.pressed = False  # a button of the page
 
     async def run(self) -> None:
         fresh = self.talk.turns == 0 and not self.talk.greeted
@@ -107,6 +112,7 @@ class _Session:
             elif kind == "audio_end":
                 await self.session.send_realtime_input(audio_stream_end=True)
             else:
+                self.pressed = True
                 await self.talk.emit("interrupted")  # typing or a button also stops the voice
                 try:
                     await self.session.send_realtime_input(text=data)
@@ -142,6 +148,7 @@ class _Session:
             await self.talk.emit("interrupted")
         for part in (content.model_turn.parts if content.model_turn else None) or []:
             if part.inline_data and part.inline_data.data:
+                self.sounded = True
                 await self.talk.send_audio(part.inline_data.data)
         if content.output_transcription and content.output_transcription.text:
             self.agent_text += content.output_transcription.text
@@ -157,6 +164,13 @@ class _Session:
             call = await self.calls.get()
             if call.id in self.cancelled:
                 continue  # cancelled before it started: nothing happened
+            if not self._user_started() and not self.sounded:
+                result = {"ok": False, "error": "too_early", "message": "Greet the user first."}
+                await self._answer(call, result)
+                continue
+            await self._wait_for_user()  # an answer now would make the model greet again
+            if call.id in self.cancelled:
+                continue
             result = await self.talk.toolbox.call(call.name, dict(call.args or {}))
             if call.id in self.cancelled:
                 await self.session.send_realtime_input(
@@ -164,8 +178,18 @@ class _Session:
                     f"Its result: {result}. Take it into account.]"
                 )
                 continue
-            await self.session.send_tool_response(
-                function_responses=[
-                    types.FunctionResponse(id=call.id, name=call.name, response=result)
-                ]
-            )
+            await self._answer(call, result)
+
+    async def _answer(self, call, result: dict) -> None:
+        response = types.FunctionResponse(id=call.id, name=call.name, response=result)
+        await self.session.send_tool_response(function_responses=[response])
+
+    def _user_started(self) -> bool:
+        return self.pressed or self.talk.toolbox.user_started
+
+    async def _wait_for_user(self) -> None:
+        """Nothing is done in the CRM before the user has said the first word."""
+        for _ in range(MAX_SILENCE_S * 10):
+            if self._user_started():
+                return
+            await asyncio.sleep(0.1)

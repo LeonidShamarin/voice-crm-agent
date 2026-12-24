@@ -172,6 +172,11 @@ class ToolBox:
             self._button_yes = False  # "no, wait" after the button takes the yes back
         self._heard = (self._heard + text)[-4000:]
 
+    @property
+    def user_started(self) -> bool:
+        """Has the user spoken or typed yet? The sound comes earlier than its transcript."""
+        return self._utterances > 0 or self.voice_at > float("-inf")
+
     def agent_spoke(self, text: str = "?") -> None:
         self._utterance_open = False
         self._agent_said = (self._agent_said + text)[-2000:]

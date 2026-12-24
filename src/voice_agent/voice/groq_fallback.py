@@ -197,6 +197,7 @@ class GroqFallback:
                     "model": LLM_MODEL,
                     "messages": self._history,
                     "tools": tools,
+                    "tool_choice": "auto" if talk.toolbox.user_started else "none",
                     "temperature": 0.2,
                     "reasoning_effort": "low",
                 },

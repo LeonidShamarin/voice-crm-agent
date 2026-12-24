@@ -43,13 +43,15 @@ async def talk_to(box, events, answers, inputs):
 
 
 async def test_dialogue_with_tools(box, crm, events):
-    await talk_to(box, events, [
+    requests = await talk_to(box, events, [
         reply("Hello, who should I add?"),
         reply(calls=[("set_field", {"field": "last_name", "value": "Koval"}), ("request_confirmation", {})]),
         reply("Koval. Save?"),
         reply(calls=[("save_contact", {})]),
         reply("The contact is saved."),
     ], [("text", "Add Koval"), ("text", "yes")])  # fmt: skip
+    choices = [json.loads(r.content)["tool_choice"] for r in requests]
+    assert choices == ["none", "auto", "auto", "auto", "auto"]  # no tools during the greeting
     assert len(crm.records) == 1
     assert events.of("say")[-1]["text"] == "The contact is saved."
 

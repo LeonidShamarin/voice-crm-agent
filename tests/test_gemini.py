@@ -99,7 +99,8 @@ class FakeClient:
 
 
 async def play(box, events, script, turns=0):
-    session, sound = FakeSession(script), []
+    session = script if isinstance(script, FakeSession) else FakeSession(script)
+    sound = []
 
     async def send_audio(pcm):
         sound.append(pcm)
@@ -125,6 +126,24 @@ async def test_full_dialogue(box, crm, events):
     assert [r.response["ok"] for r in session.responses] == [True] * 3
     assert len(crm.records) == 1 and sound == [b"\1\0"]
     assert "correction" not in events.kinds()
+
+
+async def test_no_tool_before_the_user_speaks(box, crm, events):
+    async def still_waiting():
+        await pause()
+        assert not box.calls and not session.responses
+
+    session = FakeSession([
+        said("Hi! Who should I add?"), audio(), tool("open_contact_form", "1"), still_waiting,
+        heard("Add Koval"), pause, content(turn_complete=True),
+    ])  # fmt: skip
+    await play(box, events, session)
+    assert box.calls == 1 and session.responses[0].response["ok"]
+
+
+async def test_tool_instead_of_a_greeting_is_refused(box, events):
+    session, _ = await play(box, events, [tool("open_contact_form", "1"), pause])
+    assert session.responses[0].response["error"] == "too_early" and not box.calls
 
 
 async def test_false_claim_is_corrected(box, events):
