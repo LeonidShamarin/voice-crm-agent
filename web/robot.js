@@ -239,7 +239,8 @@ export async function createRobot(place, { force = false, tall = 76 } = {}) {
     // A white mask in front, graphite behind it, and a dark joint between them.
     `float mask = vRest.z - (2.7 - 0.05 * max(vRest.y - 3.0, 0.0) - 0.4 * max(-2.0 - vRest.y, 0.0));
 diffuseColor.rgb = mix(vec3(0.035, 0.034, 0.05), diffuseColor.rgb, smoothstep(-0.05, 0.05, mask));
-diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)) * 1.0);`);
+diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)));
+if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.16, 0.045, 0.06); // the inner side of the lips`);
   const inside = new T.MeshStandardMaterial({ color: 0x5a2836, roughness: 0.6 });
   const face = new T.Mesh(g, [skin, inside, new T.MeshStandardMaterial({ color: 0x6d5566, roughness: 0.7 }), new T.MeshPhysicalMaterial({ color: 0xa8515f, roughness: 0.35, clearcoat: 0.6 }), new T.MeshPhysicalMaterial({ color: 0xf6f3ee, roughness: 0.25, clearcoat: 1 })]);
   face.castShadow = face.receiveShadow = true; face.frustumCulled = false;
@@ -261,11 +262,14 @@ diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)) * 1.0)
     const b = new T.Mesh(new T.TubeGeometry(line, 90, tube, 16), m); b.scale.z = depth; b.position.z = z; b.castShadow = true; inner.add(b);
   };
   arc(8.35, 12.75, -1.4, 0.62, 3, black); arc(8.6, 13.05, -1.1, 0.34, 1.6, metal); arc(8.5, 12.98, 0.35, 0.09, 1, light);
+  const boom = new T.CatmullRomCurve3([[9.1, 0.2, -0.6], [9.3, -2.2, 2.2], [8.1, -4.6, 6.6], [5.9, -5.7, 9.6], [4.1, -5.8, 10.9]].map((p) => new T.Vector3(...p))); // a microphone, like in a support service
+  const rod = new T.Mesh(new T.TubeGeometry(boom, 70, 0.2, 12), black), foam = new T.Mesh(new T.CapsuleGeometry(0.62, 0.9, 10, 24).rotateZ(Math.PI / 2 - 0.25), new T.MeshStandardMaterial({ color: 0x1b1922, roughness: 0.95 })), tip = new T.Mesh(new T.TorusGeometry(0.42, 0.1, 10, 28).rotateY(Math.PI / 2 - 0.5), light);
+  foam.position.set(3.6, -5.8, 11.1); tip.position.set(4.9, -5.8, 10.5); rod.castShadow = foam.castShadow = true; inner.add(rod, foam, tip);
   for (const s of [-1, 1]) { // ear pads with a light ring
     const pad = new T.Group(), disc = (r1, r2, h, m, x) => { const d = new T.Mesh(new T.CylinderGeometry(r1, r2, h, 56).rotateZ(Math.PI / 2), m); d.position.x = x; d.castShadow = true; pad.add(d); };
-    disc(3.5, 3.5, 2.4, black, 0); disc(3.05, 3.4, 0.7, white, 1.4); disc(1.7, 1.9, 0.5, black, 1.8);
+    disc(3.5, 3.5, 2, black, 0); const soft = new T.Mesh(new T.TorusGeometry(2.7, 0.95, 18, 56).rotateY(Math.PI / 2), black); soft.position.x = -1.1; pad.add(soft); disc(3.05, 3.4, 0.7, white, 1.4); disc(1.7, 1.9, 0.5, black, 1.8);
     const ring = new T.Mesh(new T.TorusGeometry(2.35, 0.17, 12, 56).rotateY(Math.PI / 2), light); ring.position.x = 1.76; pad.add(ring);
-    pad.position.set(s * 8.3, 1.4, -1.2); pad.scale.set(s * 0.62, 0.74, 0.74); inner.add(pad);
+    pad.position.set(s * 8.3, 1.4, -1.2); pad.scale.set(s * 0.72, 0.92, 0.92); inner.add(pad);
   }
   const body = new T.Group(), torso = lathe([[-15.5, 5.2, 4.8, -1.5], [-17.5, 8.5, 5.8, -1.4], [-19.6, 14, 6.6, -1.2], [-22.5, 16.6, 7.6, -0.8], [-27, 15.6, 8.8, 0], [-32, 14.4, 9.6, 0.4], [-38, 12.6, 8.8, 0.2], [-46, 10.4, 7.6, 0], [-54, 11.2, 8, 0], [-70, 15, 9.8, 0]], (p) => {
     if (p[2] > 0) for (const s of [-1, 1]) p[2] += 2.9 * Math.exp(-(((p[0] - s * 6.3) / 4.5) ** 2 + ((p[1] + 31) / (p[1] > -31 ? 5.8 : 4.4)) ** 2));
@@ -319,7 +323,7 @@ diffuseColor.rgb *= mix(0.12, 1.0, smoothstep(0.0, 0.16, abs(mask - 0.4)) * 1.0)
     for (const e of eyes) e.rotation.set(gy, gx, 0);
     tx += ((think ? -0.06 : hear ? 0.05 : wander * Math.sin(s * 0.9) * 0.02 + open * 0.05) - tx) * slow; ty += ((think ? 0.16 : wander * Math.sin(s * 0.45) * 0.09) - ty) * slow; tz += ((hear ? 0.07 : think ? -0.04 : wander * Math.sin(s * 0.6) * 0.02) - tz) * slow;
     head.rotation.set(tx, ty, tz); rings.forEach((r, i) => { const k = Math.max(0, 1 - i / 6) * 0.6; r.rotation.set(tx * k, 0, tz * k); });
-    const breath = still ? 0 : Math.sin(s * 1.5); body.position.y = -0.9 + breath * 0.12; head.position.y = pivot.y + breath * 0.16;
+    const breath = still ? 0 : Math.sin(s * 1.5); body.position.y = 2.3 + breath * 0.12; head.position.y = pivot.y + breath * 0.16;
     tone.lerp(new T.Color(TONES[mode] ?? TONES.off), slow); light.color.copy(tone).multiplyScalar(0.75 + (mode === "speaking" ? open * 0.6 : 0.2 + 0.15 * Math.sin(s * 3)));
     renderer.render(scene, camera);
   }
