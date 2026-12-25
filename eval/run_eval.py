@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Live evaluation: a simulated user talks to the running service, the CRM's API is the judge.
 
-Usage: python eval/run_eval.py --url http://127.0.0.1:7860 [--only name,name] [--out file.json]
+Usage: python eval/run_eval.py --url http://127.0.0.1:17860 [--only name,name] [--out file.json]
 Needs the local EspoCRM (docker compose up -d) and the service with PROFILE=portfolio.
 Only contacts created by this run are deleted afterwards.
 """
@@ -24,7 +24,7 @@ import websockets
 sys.path.insert(0, str(Path(__file__).parent))
 from speech import MIXED, UKRAINIAN, speech  # noqa: E402
 
-CRM = os.environ.get("ESPO_URL", "http://localhost:8089/").rstrip("/")
+CRM = os.environ.get("ESPO_URL", "http://localhost:18089/").rstrip("/")
 AUTH = (os.environ.get("ESPO_USERNAME", "admin"), os.environ.get("ESPO_PASSWORD", "local-dev-only"))
 NOISE_RMS = 400  # about 15-20 dB below the speech
 CHUNK = 1280  # 40 ms of PCM16 at 16 kHz
@@ -841,7 +841,7 @@ async def run(name: str, url: str, voice_set: str) -> dict:
 async def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
-    p.add_argument("--url", default="http://127.0.0.1:7860")
+    p.add_argument("--url", default="http://127.0.0.1:17860")
     p.add_argument(
         "--voices", choices=["windows", "mixed"], default=os.environ.get("VOICES", "windows")
     )

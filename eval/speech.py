@@ -1,17 +1,22 @@
 # Copyright (c) 2026 Leonid Shamarin. All rights reserved. Use needs permission, see LICENSE.
 """Test phrases as 16 kHz PCM, cached as WAV.
 
-Two sources: the voice of Windows ("windows") and open Piper voices, which run locally.
-A Piper voice is written as "model:speaker", for example "en_US-l2arctic-medium:ASI".
+Three sources: the voice of Windows ("windows"), open Piper voices, which run locally, and
+Gemini speech, which sounds like a person and is used in the demo video.
+A Piper voice is written as "model:speaker", for example "en_US-l2arctic-medium:ASI", a Gemini
+voice as "gemini:name", for example "gemini:Achird".
 Models are downloaded once by scripts/get_voices.sh. Audio is used for tests only: the
 L2-Arctic voices have a non-commercial licence.
 """
 
+import base64
 import functools
 import hashlib
+import io
 import json
 import os
 import subprocess
+import sys
 import wave
 from pathlib import Path
 
@@ -36,6 +41,7 @@ MIXED = {
     f"{GB}:p259": "British",
 }
 UKRAINIAN = {f"{UK}:{name}": "Ukrainian" for name in ("lada", "mykyta", "tetiana")}
+GEMINI_TTS = "gemini-3.8-flash-tts"
 SCRIPT = """
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Speech
@@ -64,13 +70,48 @@ def _piper(text: str, voice: str) -> bytes:
     model, speakers = _model(name)
     config = SynthesisConfig(speaker_id=speakers[speaker])
     sound = np.concatenate([c.audio_float_array for c in model.synthesize(text, config)])
-    rate = model.config.sample_rate
+    return _to_16k(sound, model.config.sample_rate)
+
+
+def _to_16k(sound, rate: int) -> bytes:
+    import numpy as np
+
     # Resample through the spectrum: cutting it removes everything above 8 kHz.
     size = len(sound) * 16000 // rate
     spectrum = np.fft.rfft(sound)[: size // 2 + 1]
     sound = np.fft.irfft(spectrum, size) * size / len(sound)
     peak = max(abs(sound).max(), 1e-6)
     return (sound / peak * 0.7 * 32767).astype("<i2").tobytes()
+
+
+def _gemini(text: str, name: str) -> bytes:
+    import httpx
+    import numpy as np
+    import truststore
+
+    truststore.inject_into_ssl()
+    sys.path.insert(0, str(ROOT.parent / "src"))
+    from voice_agent.config import load_settings
+
+    voice = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": name}}}
+    body = {
+        "contents": [{"parts": [{"text": text}]}],
+        "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": voice},
+    }
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS}:generateContent"
+    problem = "no Gemini key"
+    for key in load_settings().gemini_keys:
+        r = httpx.post(url, json=body, headers={"x-goog-api-key": key}, timeout=60)
+        if r.status_code != 200:
+            problem = f"HTTP {r.status_code}"
+            continue
+        part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+        data, rate = base64.b64decode(part["data"]), 24000
+        if data[:4] == b"RIFF":
+            with wave.open(io.BytesIO(data)) as w:
+                rate, data = w.getframerate(), w.readframes(w.getnframes())
+        return _to_16k(np.frombuffer(data, "<i2") / 32768, rate)
+    raise RuntimeError(f"Gemini speech: {problem}")
 
 
 def _windows(text: str, out: Path) -> None:
@@ -91,7 +132,8 @@ def speech(text: str, voice: str = "windows") -> bytes:
         else:
             with wave.open(str(tmp), "wb") as w:
                 w.setparams((1, 2, 16000, 0, "NONE", ""))
-                w.writeframes(_piper(text, voice))
+                name = voice.removeprefix("gemini:")
+                w.writeframes(_gemini(text, name) if name != voice else _piper(text, voice))
         tmp.replace(path)
     with wave.open(str(path)) as w:
         pcm = w.readframes(w.getnframes())

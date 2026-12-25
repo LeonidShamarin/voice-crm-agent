@@ -22,22 +22,22 @@ services:
       ESPOCRM_DATABASE_PASSWORD: ${ESPO_DB_PASSWORD:-local-dev-only}
       ESPOCRM_ADMIN_USERNAME: ${ESPO_USERNAME:-admin}
       ESPOCRM_ADMIN_PASSWORD: ${ESPO_PASSWORD:-local-dev-only}
-      ESPOCRM_SITE_URL: http://localhost:8089
+      ESPOCRM_SITE_URL: http://localhost:18089
     volumes:
       - espo-data:/var/www/html/data
       - espo-custom:/var/www/html/custom
       - espo-client:/var/www/html/client/custom
-    ports: ["127.0.0.1:8089:80"]
+    ports: ["127.0.0.1:18089:80"]
     mem_limit: 768m
     depends_on: { db: { condition: service_healthy } }
-  # docker compose --profile agent up -d --build, then http://localhost:7860
+  # docker compose --profile agent up -d --build, then http://localhost:17860
   agent:
     profiles: ["agent"]
     build: .
     environment:
       PROFILE: portfolio
       ESPO_URL: http://espocrm/
-      ESPO_LINK: http://localhost:8089/
+      ESPO_LINK: http://localhost:18089/
       ESPO_USERNAME: ${ESPO_USERNAME:-admin}
       ESPO_PASSWORD: ${ESPO_PASSWORD:-local-dev-only}
       ACCESS_CODE: ${ACCESS_CODE:-}
@@ -46,7 +46,7 @@ services:
       GEMINI_API_KEY_3: ${GEMINI_API_KEY_3:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GROQ_API_KEY_2: ${GROQ_API_KEY_2:-}
-    ports: ["127.0.0.1:7860:7860"]
+    ports: ["127.0.0.1:17860:7860"]
     mem_limit: 1g
     memswap_limit: 1g
     depends_on: [espocrm]

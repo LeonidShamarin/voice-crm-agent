@@ -18,7 +18,7 @@ class Settings:
     title: str = "Voice CRM Agent"
     languages: tuple[str, ...] = ("en",)
     default_country_code: str = ""
-    crm_url: str = "http://localhost:8089/"
+    crm_url: str = "http://localhost:18089/"
     crm_link: str = ""  # where the user can open the CRM in a browser
     crm_username: str = ""
     crm_password: str = field(default="", repr=False)

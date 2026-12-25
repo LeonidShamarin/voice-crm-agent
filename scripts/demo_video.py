@@ -25,7 +25,8 @@ from speech import speech  # noqa: E402
 
 WORK = Path(__file__).resolve().parents[1] / ".artifacts"
 RATE = 24000
-MAX_FRAMES = 6000
+MAX_FRAMES = 15000
+MAX_SECONDS = 240
 # A microphone the script can speak into while the page is running.
 MICROPHONE = """
 navigator.mediaDevices.getUserMedia = async () => {
@@ -49,7 +50,7 @@ class Sound:
 
     def __init__(self):
         self.zero = time.monotonic()
-        self.track = array.array("i", bytes(4 * RATE * 240))
+        self.track = array.array("i", bytes(4 * RATE * MAX_SECONDS))
         self.agent: list[tuple[int, array.array]] = []
         self.next = 0
         self.agent_until = 0.0
@@ -140,15 +141,19 @@ class Film:
 
 async def main() -> int:
     url, out = sys.argv[1], sys.argv[2]
-    voice = sys.argv[3] if len(sys.argv) > 3 else "en_GB-vctk-medium:p226"
-    lines = [
-        "Hi! Please add Emma Coleman. Her email is emma dot coleman at example dot com.",
-        "Her phone number is three eight zero, nine six, four eight.",
-        "Then two eight, nine zero two.",
-        "Wait, stop. The last name is Anderson.",
-        "Yes, save it.",
-    ]
-    said = [await asyncio.to_thread(speech, x, voice) for x in lines]
+    voice = sys.argv[3] if len(sys.argv) > 3 else "gemini:Achird"
+    lines = {
+        "add": "Hi! Please add Emma Coleman. Her email is emma dot coleman at example dot com.",
+        "phone": "Sure, it's three eight zero, nine six, four eight two, eight nine, zero two.",
+        "stop": "Oh, wait, stop. Sorry, the last name is Anderson.",
+        "yes": "Yes, save it.",
+        "remind": "Great. Now remind me to call her tomorrow at three in the afternoon.",
+        "yes2": "Yes, that's right, save it.",
+        "edit": "One more thing. Find Emma Anderson and change her city to Chicago.",
+        "yes3": "Perfect, save it please.",
+        "bye": "No, that's all. Thank you!",
+    }
+    said = {k: await asyncio.to_thread(speech, x, voice) for k, x in lines.items()}
     size = {"width": 1440, "height": 900}
     turns = [0]
     async with async_playwright() as p:
@@ -176,7 +181,7 @@ async def main() -> int:
             opened = time.monotonic()
             await page.click("#start")
 
-            async def say(i: int, wait: bool = True) -> None:
+            async def say(i: str, wait: bool = True) -> None:
                 before = turns[0]
                 await page.evaluate("(x) => sayPcm(x)", base64.b64encode(said[i]).decode())
                 await asyncio.to_thread(sound.user, said[i])
@@ -185,23 +190,34 @@ async def main() -> int:
 
             await sound.agent_done(turns, 0)
             confirming = page.locator('#state[data-status="confirming"]')
-            await say(0)
-            await say(1)
-            await say(2, wait=False)
-            await confirming.wait_for(timeout=30000)
+            question = page.locator("#chat .agent:last-child", has_text=re.compile(r"\?\s*$"))
+            saved = page.locator('#state[data-status="saved"]')
+
+            async def agree(i: str) -> None:
+                """Hear the read-back to its question, say yes and wait for the checked record."""
+                await confirming.wait_for(timeout=40000)
+                await question.wait_for(timeout=40000)
+                end = time.monotonic() + 40
+                while sound.now() < sound.next + int(0.6 * RATE) and time.monotonic() < end:
+                    await asyncio.sleep(0.05)
+                await say(i)
+                await saved.wait_for(timeout=40000)
+                shown = (await page.locator("#values").inner_text()).split("\n")
+                print(f"{sound.now() / RATE:.0f} s, saved:", shown)
+
+            await say("add")
+            await say("phone", wait=False)
+            await confirming.wait_for(timeout=40000)
             await page.wait_for_timeout(4500)  # interrupt the read-back in the middle
-            await say(3)
-            await confirming.wait_for(timeout=30000)
-            question = page.locator(
-                "#chat .agent:last-child", has_text=re.compile(r"save.*\?", re.I)
-            )
-            await question.wait_for(timeout=30000)
-            while sound.now() < min(sound.next, 200 * RATE) + int(0.7 * RATE):  # say yes after it
-                await asyncio.sleep(0.05)
-            await say(4)
-            await page.locator('#state[data-status="saved"]').wait_for(timeout=30000)
-            await page.wait_for_timeout(2500)
-            print("saved:", (await page.locator("#values").inner_text()).split("\n"))
+            await say("stop")
+            await agree("yes")
+            await say("remind", wait=False)
+            await agree("yes2")
+            await say("edit", wait=False)
+            await agree("yes3")
+            await say("bye")
+            await page.wait_for_timeout(1500)
+            print((await page.locator("#chat").inner_text())[-6000:])
             print("record:", re.sub(r".*/", "", await page.get_attribute("#record", "href") or ""))
             seconds = time.monotonic() - sound.zero
             start = max(0.0, opened - sound.zero - 2)
@@ -220,7 +236,7 @@ async def main() -> int:
          str(WORK / "demo.wav"), "-r", "25", "-c:v", "libx264", "-crf", "23", "-preset", "medium",
          "-pix_fmt", "yuv420p", "-threads", "3", "-c:a", "aac", "-b:a", "96k", "-movflags",
          "+faststart", out],
-        check=True, timeout=240,
+        check=True, timeout=400,
     )  # fmt: skip
     shutil.rmtree(film.folder, ignore_errors=True)
     print(f"{seconds - start:.0f} s, {Path(out).stat().st_size / 1e6:.1f} MB")

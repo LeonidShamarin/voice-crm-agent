@@ -27,7 +27,7 @@ def main() -> None:
     uvicorn.run(
         create_app(settings),
         host=host,
-        port=int(os.environ.get("PORT", "7860")),
+        port=int(os.environ.get("PORT", "17860")),
         ws_max_size=64 * 1024,
         log_level="info",
     )

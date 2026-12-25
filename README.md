@@ -6,9 +6,9 @@ A voice agent that works in EspoCRM while you talk to it and watch the screen: i
 
 Try: "Find Emma Anderson and change the city to Lviv" or "Remind me to call Emma Anderson tomorrow at three".
 
-![Demo: the agent fills the form, accepts a correction and saves](docs/demo.gif)
+![Demo: the agent adds a contact, accepts a correction, sets a reminder and changes the city](docs/demo.gif)
 
-The same talk [as a video with sound](docs/demo.mp4) (71 s; both voices are synthetic, the picture above is 2.5 times faster).
+The same talk [as a video with sound](docs/demo.mp4) (131 s; both voices are synthetic, the picture above is 4 times faster).
 
 You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. Company, city, country and a note are optional: they are filled when you mention them, and a new company is created only after your "yes". English and Ukrainian. The assistant on the page is a 3D android whose lips follow the voice; without a graphics card the page shows a simple drawing instead.
 
@@ -84,10 +84,10 @@ You need Docker, Python 3.12 and a Gemini API key (the free tier is enough).
 
 ```bash
 cp .env.example .env            # put GEMINI_API_KEY there; GROQ_API_KEY is optional
-docker compose up -d            # local EspoCRM on http://localhost:8089, admin / local-dev-only
+docker compose up -d            # local EspoCRM on http://localhost:18089, admin / local-dev-only
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # Linux: .venv/bin/pip
 .venv/Scripts/playwright install --no-shell chromium
-ESPO_PASSWORD=local-dev-only .venv/Scripts/python main.py               # http://localhost:7860
+ESPO_PASSWORD=local-dev-only .venv/Scripts/python main.py               # http://localhost:17860
 ```
 
 Everything in containers: set `ACCESS_CODE` in `.env`, then `docker compose --profile agent up -d --build`.

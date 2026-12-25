@@ -6,9 +6,9 @@
 
 Спробуйте: "Знайди Emma Anderson і зміни місто на Львів" або "Нагадай зателефонувати Emma Anderson завтра о третій".
 
-![Демо: агент заповнює форму, приймає виправлення і зберігає](docs/demo.gif)
+![Демо: агент додає контакт, приймає виправлення, ставить нагадування і змінює місто](docs/demo.gif)
 
-Та сама розмова [у відео зі звуком](docs/demo.mp4) (71 с; обидва голоси синтетичні, картинка вгорі прискорена у 2,5 раза).
+Та сама розмова [у відео зі звуком](docs/demo.mp4) (131 с; обидва голоси синтетичні, картинка вгорі прискорена в 4 рази).
 
 Його можна перебити, виправити поле, поставити запитання посередині або писати замість говорити. Компанія, місто, країна й нотатка необов'язкові: вони заповнюються, коли ви їх назвете, а нова компанія створюється лише після вашого "так". Англійська та українська. Помічниця на сторінці це 3D-андроїд, губи якої рухаються за голосом; без відеокарти сторінка показує простий малюнок.
 
@@ -84,10 +84,10 @@ FastAPI: сесія, ліміти, код доступу
 
 ```bash
 cp .env.example .env            # впишіть GEMINI_API_KEY; GROQ_API_KEY необов'язковий
-docker compose up -d            # локальна EspoCRM на http://localhost:8089, admin / local-dev-only
+docker compose up -d            # локальна EspoCRM на http://localhost:18089, admin / local-dev-only
 python -m venv .venv && .venv/Scripts/pip install -r requirements.txt   # Linux: .venv/bin/pip
 .venv/Scripts/playwright install --no-shell chromium
-ESPO_PASSWORD=local-dev-only .venv/Scripts/python main.py               # http://localhost:7860
+ESPO_PASSWORD=local-dev-only .venv/Scripts/python main.py               # http://localhost:17860
 ```
 
 Усе в контейнерах: задайте `ACCESS_CODE` у `.env` і виконайте `docker compose --profile agent up -d --build`.
