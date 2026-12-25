@@ -8,7 +8,7 @@ Try: "Find Emma Anderson and change the city to Lviv" or "Remind me to call Emma
 
 ![Demo: the agent adds a contact, accepts a correction, sets a reminder and changes the city](docs/demo.gif)
 
-The same talk [as a video with sound](docs/demo.mp4) (131 s; both voices are synthetic, the picture above is 4 times faster).
+The same talk [as a video with sound](docs/demo.mp4) (100 s; both voices are synthetic, speech is 8% faster and the pauses are 3 times shorter than in the real talk; the picture above is faster still).
 
 You can interrupt it, correct a field, ask a question in the middle or type instead of speaking. Company, city, country and a note are optional: they are filled when you mention them, and a new company is created only after your "yes". English and Ukrainian. The assistant on the page is a 3D android whose lips follow the voice; without a graphics card the page shows a simple drawing instead.
 

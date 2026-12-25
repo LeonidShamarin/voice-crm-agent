@@ -144,9 +144,9 @@ async def main() -> int:
     voice = sys.argv[3] if len(sys.argv) > 3 else "gemini:Achird"
     lines = {
         "add": "Hi! Please add Emma Coleman. Her email is emma dot coleman at example dot com.",
-        "phone": "Sure, it's three eight zero, nine six, four eight two, eight nine, zero two.",
+        "phone": "Sure, it's 380, 96, 482, 89, 02.",
         "stop": "Oh, wait, stop. Sorry, the last name is Anderson.",
-        "yes": "Yes, save it.",
+        "yes": "Yes, please save it.",
         "remind": "Great. Now remind me to call her tomorrow at three in the afternoon.",
         "yes2": "Yes, that's right, save it.",
         "edit": "One more thing. Find Emma Anderson and change her city to Chicago.",

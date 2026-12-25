@@ -41,7 +41,8 @@ MIXED = {
     f"{GB}:p259": "British",
 }
 UKRAINIAN = {f"{UK}:{name}": "Ukrainian" for name in ("lada", "mykyta", "tetiana")}
-GEMINI_TTS = "gemini-3.8-flash-tts"
+GEMINI_TTS = "gemini-2.5-flash-preview-tts"  # follows the manner, newer models read it aloud
+GEMINI_MANNER = "Read this in a friendly, calm voice, at a normal conversational pace, not fast: "
 SCRIPT = """
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Speech
@@ -95,17 +96,21 @@ def _gemini(text: str, name: str) -> bytes:
 
     voice = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": name}}}
     body = {
-        "contents": [{"parts": [{"text": text}]}],
+        "contents": [{"parts": [{"text": GEMINI_MANNER + text}]}],
         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": voice},
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_TTS}:generateContent"
     problem = "no Gemini key"
-    for key in load_settings().gemini_keys:
+    for key in load_settings().gemini_keys * 2:  # an answer is sometimes empty
         r = httpx.post(url, json=body, headers={"x-goog-api-key": key}, timeout=60)
         if r.status_code != 200:
             problem = f"HTTP {r.status_code}"
             continue
-        part = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]
+        parts = r.json()["candidates"][0].get("content", {}).get("parts")
+        if not parts:
+            problem = "an empty answer"
+            continue
+        part = parts[0]["inlineData"]
         data, rate = base64.b64decode(part["data"]), 24000
         if data[:4] == b"RIFF":
             with wave.open(io.BytesIO(data)) as w:
@@ -124,7 +129,8 @@ def _windows(text: str, out: Path) -> None:
 def speech(text: str, voice: str = "windows") -> bytes:
     """PCM 16 kHz mono of the phrase, without the silence at the end."""
     CACHE.mkdir(parents=True, exist_ok=True)
-    path = CACHE / (hashlib.sha256(f"{voice}|{text}".encode()).hexdigest()[:20] + ".wav")
+    source = f"{GEMINI_TTS}|{GEMINI_MANNER}|{voice}" if voice.startswith("gemini:") else voice
+    path = CACHE / (hashlib.sha256(f"{source}|{text}".encode()).hexdigest()[:20] + ".wav")
     if not path.exists():
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
         if voice == "windows":
